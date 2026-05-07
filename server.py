@@ -84,9 +84,6 @@ _ENTITY_LABELS = _entity_labels()
 def tag_query():
     start = datetime.datetime.now()
     query = request.args.get("q") or ""
-    model = (request.args.get("model") or "").strip().lower()
-    if model and model != "gliner_ner":
-        return jsonify({"error": "Only model=gliner_ner is supported."}), 400
 
     default_vertical = os.environ.get("GLINER_DEFAULT_VERTICAL", "apparel")
     clean_q = clean_text_minimal(query) or default_vertical
@@ -99,13 +96,15 @@ def tag_query():
     understandings = get_understandings(tagged_tuples)
 
     elapsed_ms = int((datetime.datetime.now() - start).total_seconds() * 1000)
+    # Same envelope as classic NER /v1.0/sites/.../tag (data.stemmedQuery, data.tags) for mimir decoding.
     return jsonify(
         {
-            "query": query,
-            "stemmedQuery": clean_q,
-            "bestUnderstandings": understandings,
-            "fieldMapping": None,
-            "msTaken": elapsed_ms,
+            "data": {
+                "query": query,
+                "stemmedQuery": clean_q,
+                "tags": understandings,
+            },
+            "diagnostics": {"executionTime": elapsed_ms},
         }
     )
 
