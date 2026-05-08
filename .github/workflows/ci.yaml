@@ -1,0 +1,81 @@
+# Docker build + run + HTTP smoke (S3 model same as entity-extraction when AWS creds are set).
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: nerv2-gliner
+  S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
+
+jobs:
+  docker-smoke:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        id: aws
+        if: ${{ secrets.AWS_ACCESS_KEY_ID != '' && secrets.AWS_SECRET_ACCESS_KEY != '' }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Download GLiNER ONNX model
+        id: model
+        run: |
+          mkdir -p model-cache/v0
+          if [ "${{ steps.aws.outcome }}" = "success" ]; then
+            aws s3 sync "${{ env.S3_GLINER_PREFIX }}" "model-cache/v0/" --no-progress
+            echo "has_model=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "AWS credentials not configured — skipping S3 sync (smoke allows 503)." >&2
+            echo "has_model=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Docker build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: ${{ env.IMAGE_NAME }}:ci
+
+      - name: Run container
+        run: |
+          docker run -d --name nerv2-ci -p 8080:8080 \
+            -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner" \
+            -e GLINER_NER_BASE_PATH=/models/gliner_ner \
+            -e GLINER_DEPLOYMENT_ID=v0 \
+            ${{ env.IMAGE_NAME }}:ci
+
+      - name: Wait for /tag
+        run: |
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
+            if [ "$code" = "200" ] || [ "$code" = "503" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container did not respond"; docker logs nerv2-ci; exit 1
+
+      - name: Smoke test HTTP /tag
+        env:
+          EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
+        run: bash scripts/ci_smoke_http.sh
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs nerv2-ci 2>&1 || true
