@@ -29,7 +29,7 @@ GLINER_NER_BASE_PATH = os.environ.get(
 DEFAULT_DEPLOYMENT_ID = os.environ.get("GLINER_DEPLOYMENT_ID", "v0")
 
 DEFAULT_QUERIES = ["mango icecream", "red running shoes"]
-DEFAULT_LABELS = "product_type,brand,color,size,material"
+DEFAULT_LABELS = "product_type,modifier"
 
 
 def parse_args() -> argparse.Namespace:

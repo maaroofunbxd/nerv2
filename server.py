@@ -7,7 +7,7 @@ No Albus, no CRF/distilbert, no Datadog.
 Environment:
   GLINER_NER_MODEL_DIR   — directory containing ONNX model files (required at runtime).
                            If unset: GLINER_NER_BASE_PATH/GLINER_DEPLOYMENT_ID (defaults match worker layout).
-  GLINER_ENTITY_LABELS   — comma-separated zero-shot labels (e.g. product_type,brand,color).
+  GLINER_ENTITY_LABELS   — comma-separated zero-shot labels (default: product_type,modifier per ner repo).
   GLINER_DEFAULT_VERTICAL — fallback string when query preprocesses to empty (default: apparel).
   ENRICHED_PRODUCT_TYPE_PATH — optional synonym file for product_type fast-path (see ner/data/).
 """
@@ -22,7 +22,7 @@ from flask import Flask, jsonify, request
 
 from gliner2_onnx.exceptions import ConfigurationError
 
-from ner.gliner_ner.gliner_model import GLiNERNER
+from ner.gliner_ner.gliner_model import DEFAULT_ENTITY_LABELS, GLiNERNER
 from ner.utils.text_processing import clean_text_minimal
 from ner.utils.understandings import get_understandings
 
@@ -44,15 +44,7 @@ def _model_dir() -> str:
 def _entity_labels() -> list[str]:
     raw = os.environ.get("GLINER_ENTITY_LABELS", "").strip()
     if not raw:
-        return [
-            "product_type",
-            "brand",
-            "color",
-            "gender",
-            "material",
-            "pattern",
-            "size",
-        ]
+        return list(DEFAULT_ENTITY_LABELS)
     return [x.strip().lower() for x in raw.split(",") if x.strip()]
 
 
