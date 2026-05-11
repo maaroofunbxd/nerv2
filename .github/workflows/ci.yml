@@ -15,7 +15,7 @@ concurrency:
 
 env:
   AWS_DEFAULT_REGION: us-east-1
-  ECR_REGISTRY:       012629307706.dkr.ecr.us-east-1.amazonaws.com
+  ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
   ECR_REPOSITORY:     ner   # ← temporay name change
   CONTAINER_NAME:     app-smoke-test
   APP_PORT:           8080            # ← change
