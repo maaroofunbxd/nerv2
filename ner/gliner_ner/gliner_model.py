@@ -11,7 +11,8 @@ DEFAULT_ENTITY_LABELS = ("product_type", "modifier")
 _DEFAULT_ENRICHED_REL = os.path.join(
     os.path.dirname(os.path.realpath(__file__)),
     "..",
-    "data",
+    "dict_extractor",
+    "lookUpDictionaries",
     "enriched_product_type",
 )
 

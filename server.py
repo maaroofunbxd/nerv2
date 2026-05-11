@@ -9,7 +9,7 @@ Environment:
                            If unset: GLINER_NER_BASE_PATH/GLINER_DEPLOYMENT_ID (defaults match worker layout).
   GLINER_ENTITY_LABELS   — comma-separated zero-shot labels (default: product_type,modifier per ner repo).
   GLINER_DEFAULT_VERTICAL — fallback string when query preprocesses to empty (default: apparel).
-  ENRICHED_PRODUCT_TYPE_PATH — optional synonym file for product_type fast-path (see ner/data/).
+  ENRICHED_PRODUCT_TYPE_PATH — override path to enriched_product_type (default: ner/dict_extractor/lookUpDictionaries/enriched_product_type, same as entity-extraction).
 """
 
 from __future__ import annotations
