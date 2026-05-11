@@ -38,11 +38,13 @@ jobs:
         uses: actions/checkout@v4
 
       # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
-      # - name: Configure AWS credentials
-      #   uses: aws-actions/configure-aws-credentials@v4
-      #   with:
-      #     role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
-      #     aws-region:     ${{ env.AWS_DEFAULT_REGION }}
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          # role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
+          aws-region:     ${{ env.AWS_DEFAULT_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
       # ── Resolve image tag ────────────────────────────────────────────────────
       - name: Extract Tag
@@ -71,10 +73,6 @@ jobs:
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
-        with:
-          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region:            us-east-1
 
       # ── Build (with layer cache) ──────────────────────────────────────────────
       - name: Set up Docker Buildx
