@@ -42,6 +42,7 @@ jobs:
       # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
+        id: aws
         with:
           # role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
           aws-region:     ${{ env.AWS_DEFAULT_REGION }}
