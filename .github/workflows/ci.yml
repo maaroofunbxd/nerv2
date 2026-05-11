@@ -1,36 +1,196 @@
-# This is a basic workflow to help you get started with Actions
+name: CI — Build, Test, Scan & Push to ECR
 
-name: CI
-
-# Controls when the workflow will run
 on:
-  # Triggers the workflow on push or pull request events but only for the "main" branch
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   pull_request:
-    branches: [ "main" ]
-
-  # Allows you to run this workflow manually from the Actions tab
+    branches: ["main"]
+  release:
+    types: [published]
   workflow_dispatch:
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_DEFAULT_REGION: us-east-1
+  ECR_REGISTRY:       012629307706.dkr.ecr.us-east-1.amazonaws.com
+  ECR_REPOSITORY:     ner   # ← temporay name change
+  CONTAINER_NAME:     app-smoke-test
+  APP_PORT:           8080            # ← change
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  build-test-push:
     runs-on: ubuntu-latest
 
-    # Steps represent a sequence of tasks that will be executed as part of the job
+    permissions:
+      id-token: write   # OIDC
+      contents: read
+      security-events: write  # for uploading Trivy SARIF results
+
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag:   ${{ steps.extract_tag.outputs.BUILD_TAG }}
+
     steps:
-      # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      # Runs a single command using the runners shell
-      - name: Run a one-line script
-        run: echo Hello, world!
+      # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
+          aws-region:     ${{ env.AWS_DEFAULT_REGION }}
 
-      # Runs a set of commands using the runners shell
-      - name: Run a multi-line script
+      # ── Resolve image tag ────────────────────────────────────────────────────
+      - name: Extract Tag
+        id: extract_tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}   # safe — no interpolation in shell
         run: |
-          echo Add other actions to build,
-          echo test, and deploy your project.
+          tag=$GITHUB_SHA
+
+          if [ -n "$GITHUB_HEAD_REF" ]; then
+            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
+            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
+          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
+            tag="latest"
+          fi
+
+          # Release tag wins over everything
+          if [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+          fi
+
+          echo "BUILD_TAG=$tag" >> $GITHUB_OUTPUT
+          echo "Resolved tag → $tag"
+
+      # ── Login to ECR ─────────────────────────────────────────────────────────
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ── Build (with layer cache) ──────────────────────────────────────────────
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true      # loads into local daemon for smoke-testing below
+          push: false
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+          labels: |
+            git-commit=${{ github.sha }}
+            build-date=${{ github.run_id }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+
+      # ── Smoke test ────────────────────────────────────────────────────────────
+      - name: Start container
+        run: |
+          docker run -d \
+            --name "$CONTAINER_NAME" \
+            --publish "$APP_PORT:$APP_PORT" \
+            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
+
+      - name: Wait for container to be healthy
+        run: |
+          echo "Waiting for container to stabilise..."
+          for i in $(seq 1 15); do
+            STATUS=$(docker inspect --format='{{.State.Status}}' "$CONTAINER_NAME" 2>/dev/null || echo "missing")
+            echo "  attempt $i — status: $STATUS"
+
+            if [ "$STATUS" == "exited" ] || [ "$STATUS" == "dead" ]; then
+              echo "❌ Container stopped unexpectedly. Logs:"
+              docker logs "$CONTAINER_NAME"
+              exit 1
+            fi
+
+            if [ "$STATUS" == "running" ]; then
+              echo "✅ Container is running."
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          echo "❌ Container never reached 'running'. Logs:"
+          docker logs "$CONTAINER_NAME"
+          exit 1
+
+      - name: Health-check HTTP endpoint
+        run: |
+          for i in $(seq 1 10); do
+            HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
+                         --max-time 5 \
+                         "http://localhost:${APP_PORT}/health" 2>/dev/null) && rc=0 || rc=$?
+            echo "  attempt $i — HTTP ${HTTP_CODE:-000}"
+
+            if [ "${HTTP_CODE}" == "200" ]; then
+              echo "✅ Health check passed."
+              exit 0
+            fi
+            sleep 3
+          done
+
+          echo "❌ Health check failed. Logs:"
+          docker logs "$CONTAINER_NAME"
+          exit 1
+
+      - name: Tear down test container
+        if: always()
+        run: |
+          docker stop  "$CONTAINER_NAME" 2>/dev/null || true
+          docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+
+      # ── Security scan ─────────────────────────────────────────────────────────
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+          format:    sarif
+          output:    trivy-results.sarif
+          severity:  CRITICAL,HIGH
+          exit-code: 1   # fails the job on CRITICAL/HIGH — remove if too strict initially
+
+      - name: Upload Trivy SARIF to GitHub Security tab
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+
+      # ── Push (main + releases only) ───────────────────────────────────────────
+      - name: Push image to ECR
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'release'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+          cache-from: type=gha   # hits the cache built above — push is near-instant
+          cache-to:   type=gha,mode=max
+
+      # ── Summary ───────────────────────────────────────────────────────────────
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### CI Results"
+            echo "| Key | Value |"
+            echo "| --- | ----- |"
+            echo "| Image | \`${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}\` |"
+            echo "| Short SHA | \`${GITHUB_SHA::8}\` |"
+            echo "| Actor | ${{ github.actor }} |"
+            echo "| Event | ${{ github.event_name }} |"
+          } >> $GITHUB_STEP_SUMMARY
