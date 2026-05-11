@@ -19,6 +19,8 @@ env:
   ECR_REPOSITORY:     ner   # ← temporay name change
   CONTAINER_NAME:     app-smoke-test
   APP_PORT:           8080            # ← change
+  IMAGE_NAME: nerv2-gliner
+  S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
 
 jobs:
   build-test-push:
@@ -78,6 +80,18 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Download GLiNER ONNX model
+        id: model
+        run: |
+          mkdir -p model-cache/v0
+          if [ "${{ steps.aws.outcome }}" = "success" ]; then
+            aws s3 sync "${{ env.S3_GLINER_PREFIX }}" "model-cache/v0/" --no-progress
+            echo "has_model=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "AWS credentials not configured — skipping S3 sync (smoke allows 503)." >&2
+            echo "has_model=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build Docker image
         id: build
         uses: docker/build-push-action@v6
@@ -100,6 +114,8 @@ jobs:
           docker run -d \
             --name "$CONTAINER_NAME" \
             --publish "$APP_PORT:$APP_PORT" \
+            -e GLINER_NER_BASE_PATH=/models/gliner_ner \
+            -e GLINER_DEPLOYMENT_ID=v0 \
             "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
 
       - name: Wait for container to be healthy
@@ -127,24 +143,44 @@ jobs:
           docker logs "$CONTAINER_NAME"
           exit 1
 
-      - name: Health-check HTTP endpoint
-        run: |
-          for i in $(seq 1 10); do
-            HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
-                         --max-time 5 \
-                         "http://localhost:${APP_PORT}/health" 2>/dev/null) && rc=0 || rc=$?
-            echo "  attempt $i — HTTP ${HTTP_CODE:-000}"
+      # - name: Health-check HTTP endpoint
+      #   run: |
+      #     for i in $(seq 1 10); do
+      #       HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
+      #                    --max-time 5 \
+      #                    "http://localhost:${APP_PORT}/health" 2>/dev/null) && rc=0 || rc=$?
+      #       echo "  attempt $i — HTTP ${HTTP_CODE:-000}"
 
-            if [ "${HTTP_CODE}" == "200" ]; then
-              echo "✅ Health check passed."
-              exit 0
-            fi
-            sleep 3
-          done
+      #       if [ "${HTTP_CODE}" == "200" ]; then
+      #         echo "✅ Health check passed."
+      #         exit 0
+      #       fi
+      #       sleep 3
+      #     done
 
-          echo "❌ Health check failed. Logs:"
-          docker logs "$CONTAINER_NAME"
-          exit 1
+      #     echo "❌ Health check failed. Logs:"
+      #     docker logs "$CONTAINER_NAME"
+      #     exit 1
+
+      # - name: Wait for /tag
+      #   run: |
+      #     for i in $(seq 1 45); do
+      #       code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
+      #       if [ "$code" = "200" ] || [ "$code" = "503" ]; then
+      #         exit 0
+      #       fi
+      #       sleep 2
+      #     done
+      #     echo "Container did not respond"; docker logs nerv2-ci; exit 1
+
+      - name: Smoke test HTTP /tag
+        env:
+          EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
+        run: bash scripts/ci_smoke_http.sh
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs nerv2-ci 2>&1 || true
 
       - name: Tear down test container
         if: always()
