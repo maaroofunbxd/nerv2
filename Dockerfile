@@ -23,6 +23,9 @@ COPY server.py ./
 # NLTK data for optional enriched_product_type / WordNet path
 RUN python -c "import nltk; nltk.download('punkt', quiet=True); nltk.download('punkt_tab', quiet=True); nltk.download('wordnet', quiet=True); nltk.download('omw-1.4', quiet=True)"
 
+# Default mount point for ONNX (empty until volume or init sync); avoids ModelNotFoundError on missing path.
+RUN mkdir -p /models/gliner_ner/v0
+
 ENV GLINER_NER_BASE_PATH=/models/gliner_ner
 ENV GLINER_DEPLOYMENT_ID=v0
 ENV PORT=8080

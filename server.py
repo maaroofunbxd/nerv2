@@ -5,8 +5,8 @@ Extracted from entity-extraction (GLiNER work from cc21ee1213fe29eb6196ded722d14
 No Albus, no CRF/distilbert, no Datadog.
 
 Environment:
-  GLINER_NER_MODEL_DIR   — directory containing ONNX model files (required at runtime).
-                           If unset: GLINER_NER_BASE_PATH/GLINER_DEPLOYMENT_ID (defaults match worker layout).
+  GLINER_NER_MODEL_DIR   — explicit ONNX directory (contains config.json). Overrides base+deployment.
+  GLINER_NER_BASE_PATH / GLINER_DEPLOYMENT_ID — default layout; image includes empty mount dirs under /models/gliner_ner/v0 (populate via volume or sync).
   GLINER_ENTITY_LABELS   — comma-separated zero-shot labels (default: product_type,modifier per ner repo).
   GLINER_DEFAULT_VERTICAL — fallback string when query preprocesses to empty (default: apparel).
   ENRICHED_PRODUCT_TYPE_PATH — override path to enriched_product_type (default: ner/dict_extractor/lookUpDictionaries/enriched_product_type, same as entity-extraction).
@@ -20,7 +20,7 @@ import os
 
 from flask import Flask, jsonify, request
 
-from gliner2_onnx.exceptions import ConfigurationError
+from gliner2_onnx.exceptions import ConfigurationError, ModelNotFoundError
 
 from ner.gliner_ner.gliner_model import DEFAULT_ENTITY_LABELS, GLiNERNER
 from ner.utils.text_processing import clean_text_minimal
@@ -82,8 +82,8 @@ def tag_query():
 
     try:
         tagged_tuples = NER.predict(clean_q, entity_labels=_ENTITY_LABELS, clean_text=False)
-    except ConfigurationError as e:
-        logger.warning("GLiNER configuration error: %s", e)
+    except (ConfigurationError, ModelNotFoundError) as e:
+        logger.warning("GLiNER model unavailable: %s", e)
         return jsonify({"error": str(e)}), 503
     understandings = get_understandings(tagged_tuples)
 
