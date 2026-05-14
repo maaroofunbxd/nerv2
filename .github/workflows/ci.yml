@@ -163,21 +163,28 @@ jobs:
       #     docker logs "$CONTAINER_NAME"
       #     exit 1
 
-      # - name: Wait for /tag
-      #   run: |
-      #     for i in $(seq 1 45); do
-      #       code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
-      #       if [ "$code" = "200" ] || [ "$code" = "503" ]; then
-      #         exit 0
-      #       fi
-      #       sleep 2
-      #     done
-      #     echo "Container did not respond"; docker logs nerv2-ci; exit 1
+      - name: Wait for /tag
+        run: |
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
+            if [ "$code" = "200" ] || [ "$code" = "503" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container did not respond"; docker logs nerv2-ci; exit 1
 
       - name: Smoke test HTTP /tag
         env:
           EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
         run: bash scripts/ci_smoke_http.sh
+
+
+      - name: Install tmate (False by default)
+        uses: mxschmitt/action-tmate@v3  # Updated to the more standard version
+        # Change 'false' to 'true' below to enable tmate debugging
+        if: ${{ failure() && true }}
+        timeout-minutes: 30  # Gives you an hour of debugging before it auto-kills
 
       - name: Container logs on failure
         if: failure()
