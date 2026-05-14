@@ -115,6 +115,7 @@ jobs:
           docker run -d \
             --name "$CONTAINER_NAME" \
             --publish "$APP_PORT:$APP_PORT" \
+            -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner:ro" \
             -e GLINER_NER_BASE_PATH=/models/gliner_ner \
             -e GLINER_DEPLOYMENT_ID=v0 \
             "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
@@ -172,7 +173,7 @@ jobs:
             fi
             sleep 2
           done
-          echo "Container did not respond"; docker logs nerv2-ci; exit 1
+          echo "Container did not respond"; docker logs "$CONTAINER_NAME"; exit 1
 
       - name: Smoke test HTTP /tag
         env:
@@ -188,7 +189,7 @@ jobs:
 
       - name: Container logs on failure
         if: failure()
-        run: docker logs nerv2-ci 2>&1 || true
+        run: docker logs "$CONTAINER_NAME" 2>&1 || true
 
       - name: Tear down test container
         if: always()
