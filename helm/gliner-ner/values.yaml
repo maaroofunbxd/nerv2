@@ -1,0 +1,77 @@
+# Default image — align with your ECR repo / CI tag.
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/ner
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 2
+
+# Optional: IRSA (EKS) or other metadata on the pod service account.
+serviceAccount:
+  create: false
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+# Model layout matches server defaults: GLINER_NER_BASE_PATH + GLINER_DEPLOYMENT_ID.
+model:
+  deploymentId: v0
+  # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).
+  initSync:
+    enabled: true
+    image: public.ecr.aws/aws-cli/aws-cli:2.15.57
+    s3Uri: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
+    awsRegion: us-east-1
+    # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
+    extraEnv: []
+
+# Passed through to the app container (Flask / GLiNER).
+extraEnv: []
+# Example:
+# extraEnv:
+#   - name: LOG_LEVEL
+#     value: INFO
+#   - name: GLINER_ENTITY_LABELS
+#     value: "product_type,modifier"
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: gliner-ner.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: []
+
+# First /tag request loads ONNX — allow a generous startup window.
+probes:
+  startup:
+    periodSeconds: 10
+    failureThreshold: 60
+  readiness:
+    periodSeconds: 10
+    failureThreshold: 6
+  liveness:
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    failureThreshold: 3
