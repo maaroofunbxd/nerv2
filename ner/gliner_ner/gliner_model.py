@@ -5,10 +5,14 @@ from gliner2_onnx import GLiNER2ONNXRuntime, Entity
 
 from ner.utils.text_processing import lemmatize_text_wordnet
 
+# Same as entity-extraction ner/gliner_ner/gliner_product_type_checks.DEFAULT_ENTITY_LABELS
+DEFAULT_ENTITY_LABELS = ("product_type", "modifier")
+
 _DEFAULT_ENRICHED_REL = os.path.join(
     os.path.dirname(os.path.realpath(__file__)),
     "..",
-    "data",
+    "dict_extractor",
+    "lookUpDictionaries",
     "enriched_product_type",
 )
 

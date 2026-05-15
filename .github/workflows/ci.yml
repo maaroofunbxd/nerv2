@@ -1,0 +1,227 @@
+name: CI — Build, Test, Scan & Push to ECR
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_DEFAULT_REGION: us-east-1
+  ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
+  ECR_REPOSITORY:     ner   # ← temporay name change
+  CONTAINER_NAME:     app-smoke-test
+  APP_PORT:           8080            # ← change
+  IMAGE_NAME: nerv2-gliner
+  S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write   # OIDC
+      contents: read
+      security-events: write  # for uploading Trivy SARIF results
+
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+      tag:   ${{ steps.extract_tag.outputs.BUILD_TAG }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        id: aws
+        with:
+          # role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
+          aws-region:     ${{ env.AWS_DEFAULT_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+
+      # ── Resolve image tag ────────────────────────────────────────────────────
+      - name: Extract Tag
+        id: extract_tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}   # safe — no interpolation in shell
+        run: |
+          tag=$GITHUB_SHA
+
+          if [ -n "$GITHUB_HEAD_REF" ]; then
+            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
+            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
+          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
+            tag="latest"
+          fi
+
+          # Release tag wins over everything
+          if [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+          fi
+
+          echo "BUILD_TAG=$tag" >> $GITHUB_OUTPUT
+          echo "Resolved tag → $tag"
+
+      # ── Login to ECR ─────────────────────────────────────────────────────────
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # ── Build (with layer cache) ──────────────────────────────────────────────
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Download GLiNER ONNX model
+        id: model
+        run: |
+          mkdir -p model-cache/v0
+          if [ "${{ steps.aws.outcome }}" = "success" ]; then
+            aws s3 sync "${{ env.S3_GLINER_PREFIX }}" "model-cache/v0/" --no-progress
+            echo "has_model=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "AWS credentials not configured — skipping S3 sync (smoke allows 503)." >&2
+            echo "has_model=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Docker image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true      # loads into local daemon for smoke-testing below
+          push: false
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+          labels: |
+            git-commit=${{ github.sha }}
+            build-date=${{ github.run_id }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+
+      # ── Smoke test ────────────────────────────────────────────────────────────
+      - name: Start container
+        run: |
+          docker run -d \
+            --name "$CONTAINER_NAME" \
+            --publish "$APP_PORT:$APP_PORT" \
+            -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner:ro" \
+            -e GLINER_NER_BASE_PATH=/models/gliner_ner \
+            -e GLINER_DEPLOYMENT_ID=v0 \
+            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
+
+      - name: Wait for container to be healthy
+        run: |
+          echo "Waiting for container to stabilise..."
+          for i in $(seq 1 15); do
+            STATUS=$(docker inspect --format='{{.State.Status}}' "$CONTAINER_NAME" 2>/dev/null || echo "missing")
+            echo "  attempt $i — status: $STATUS"
+
+            if [ "$STATUS" == "exited" ] || [ "$STATUS" == "dead" ]; then
+              echo "❌ Container stopped unexpectedly. Logs:"
+              docker logs "$CONTAINER_NAME"
+              exit 1
+            fi
+
+            if [ "$STATUS" == "running" ]; then
+              echo "✅ Container is running."
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          echo "❌ Container never reached 'running'. Logs:"
+          docker logs "$CONTAINER_NAME"
+          exit 1
+
+      # - name: Health-check HTTP endpoint
+      #   run: |
+      #     for i in $(seq 1 10); do
+      #       HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
+      #                    --max-time 5 \
+      #                    "http://localhost:${APP_PORT}/health" 2>/dev/null) && rc=0 || rc=$?
+      #       echo "  attempt $i — HTTP ${HTTP_CODE:-000}"
+
+      #       if [ "${HTTP_CODE}" == "200" ]; then
+      #         echo "✅ Health check passed."
+      #         exit 0
+      #       fi
+      #       sleep 3
+      #     done
+
+      #     echo "❌ Health check failed. Logs:"
+      #     docker logs "$CONTAINER_NAME"
+      #     exit 1
+
+      - name: Wait for /tag
+        run: |
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
+            if [ "$code" = "200" ] || [ "$code" = "503" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container did not respond"; docker logs "$CONTAINER_NAME"; exit 1
+
+      - name: Smoke test HTTP /tag
+        env:
+          EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
+        run: bash scripts/ci_smoke_http.sh
+
+
+      - name: Install tmate (False by default)
+        uses: mxschmitt/action-tmate@v3  # Updated to the more standard version
+        # Change 'false' to 'true' below to enable tmate debugging
+        if: ${{ failure() && true }}
+        timeout-minutes: 30  # Gives you an hour of debugging before it auto-kills
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker logs "$CONTAINER_NAME" 2>&1 || true
+
+      - name: Tear down test container
+        if: always()
+        run: |
+          docker stop  "$CONTAINER_NAME" 2>/dev/null || true
+          docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+
+      # ── Push (main + releases only) ───────────────────────────────────────────
+      - name: Push image to ECR
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'release'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+          cache-from: type=gha   # hits the cache built above — push is near-instant
+          cache-to:   type=gha,mode=max
+
+      # ── Summary ───────────────────────────────────────────────────────────────
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "### CI Results"
+            echo "| Key | Value |"
+            echo "| --- | ----- |"
+            echo "| Image | \`${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}\` |"
+            echo "| Short SHA | \`${GITHUB_SHA::8}\` |"
+            echo "| Actor | ${{ github.actor }} |"
+            echo "| Event | ${{ github.event_name }} |"
+          } >> $GITHUB_STEP_SUMMARY
