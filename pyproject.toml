@@ -1,0 +1,16 @@
+[project]
+name = "nerv2-gliner"
+version = "0.1.0"
+description = "Minimal HTTP service: GLiNER ONNX NER with GET /tag only"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "Flask>=2.2.5",
+    "gunicorn>=23.0.0",
+    "gliner2-onnx==0.1.1",
+    # NLTK WordNet: canonical keys for optional ner/data/enriched_product_type (GLiNER fast-path).
+    "nltk>=3.6.6",
+]
+
+[tool.uv]
+package = false
