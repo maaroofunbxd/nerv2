@@ -11,11 +11,25 @@ fullnameOverride: ""
 
 replicaCount: 2
 
-# Optional: IRSA (EKS) or other metadata on the pod service account.
+# Pod ServiceAccount (recommended: create=true on EKS/GKE; set the block for your cloud).
+#
+# EKS (IRSA): set eks.iamRoleArn — adds annotation eks.amazonaws.com/role-arn. The IAM role
+# trust policy must allow this namespace/serviceAccountName OIDC subject.
+#
+# GKE (Workload Identity): set gke.gcpServiceAccount — adds iam.gke.io/gcp-service-account.
+# You must still bind the K8s SA ↔ GSA in GCP (gcloud iam service-accounts add-iam-policy-binding …).
+# That identity is for GCP (e.g. GCR pull). The init container still uses AWS CLI for S3 unless
+# you supply AWS creds separately (e.g. model.initSync.extraEnv from a Secret).
+#
+# You can also put arbitrary keys in annotations; eks/gke fields override the same key if duplicated.
 serviceAccount:
   create: false
-  annotations: {}
   name: ""
+  annotations: {}
+  eks:
+    iamRoleArn: ""
+  gke:
+    gcpServiceAccount: ""
 
 podAnnotations: {}
 podLabels: {}

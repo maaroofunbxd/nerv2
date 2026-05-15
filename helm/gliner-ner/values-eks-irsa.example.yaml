@@ -1,0 +1,10 @@
+# Example overlay for EKS + IRSA. Use with:
+#   helm upgrade --install gliner-ner ./helm/gliner-ner -n your-ns \
+#     -f helm/gliner-ner/values.yaml -f helm/gliner-ner/values-eks-irsa.example.yaml
+#
+# Replace iamRoleArn with your role (trust policy must allow OIDC for this namespace + SA name).
+
+serviceAccount:
+  create: true
+  eks:
+    iamRoleArn: arn:aws:iam::YOUR_ACCOUNT_ID:role/YOUR_GLINER_S3_ROLE
