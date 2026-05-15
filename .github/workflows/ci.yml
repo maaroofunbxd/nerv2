@@ -23,6 +23,31 @@ env:
   S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
 
 jobs:
+  # Renders chart YAML only (no cluster). Typically ~30–60s including Helm setup.
+  helm-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: helm lint
+        run: helm lint helm/gliner-ner
+
+      - name: helm template — default values
+        run: helm template ci helm/gliner-ner
+
+      - name: helm template — ingress enabled
+        run: helm template ci helm/gliner-ner --set ingress.enabled=true
+
+      - name: helm template — optional combinations
+        run: |
+          helm template ci helm/gliner-ner --set serviceAccount.create=true
+          helm template ci helm/gliner-ner --set model.initSync.enabled=false
+
   build-test-push:
     runs-on: ubuntu-latest
 
