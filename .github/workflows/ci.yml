@@ -48,6 +48,15 @@ jobs:
           helm template ci helm/gliner-ner --set serviceAccount.create=true
           helm template ci helm/gliner-ner --set model.initSync.enabled=false
 
+      - name: helm template — EKS IRSA + GKE Workload Identity
+        run: |
+          helm template ci helm/gliner-ner \
+            --set serviceAccount.create=true \
+            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/gliner-ner-s3
+          helm template ci helm/gliner-ner \
+            --set serviceAccount.create=true \
+            --set serviceAccount.gke.gcpServiceAccount=gliner-wi@my-project.iam.gserviceaccount.com
+
   build-test-push:
     runs-on: ubuntu-latest
 

@@ -11,4 +11,9 @@ With model.initSync enabled, each pod syncs:
 
   {{ .Values.model.initSync.s3Uri }} → /models/gliner_ner/{{ .Values.model.deploymentId }}/
 
-Ensure the pod identity can read that prefix (IRSA / node role / imagePullSecrets for ECR only affects pulls, not S3).
+EKS: set serviceAccount.create=true and serviceAccount.eks.iamRoleArn (IRSA).
+GKE: set serviceAccount.gke.gcpServiceAccount for Workload Identity (GCR / GCP APIs).
+  For S3 from GKE init, add AWS credentials via Secret → model.initSync.extraEnv.
+
+Ensure the pod identity can read that S3 prefix (IRSA / node role / keys).
+Image pulls: use imagePullSecrets for private registries (e.g. ECR, GCR).
