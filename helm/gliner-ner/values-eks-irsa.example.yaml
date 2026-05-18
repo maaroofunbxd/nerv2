@@ -6,5 +6,6 @@
 
 serviceAccount:
   create: true
+  name: s3-sync-sa
   eks:
-    iamRoleArn: arn:aws:iam::YOUR_ACCOUNT_ID:role/YOUR_GLINER_S3_ROLE
+    iamRoleArn: arn:aws:iam::012629307706:role/s3-sync-role
