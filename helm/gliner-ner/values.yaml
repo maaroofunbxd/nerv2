@@ -44,7 +44,17 @@ model:
     s3Uri: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
     awsRegion: us-east-1
     # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
-    extraEnv: []
+    extraEnv:
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_SECRET_ACCESS_KEY
 
 # Passed through to the app container (Flask / GLiNER).
 extraEnv: []
