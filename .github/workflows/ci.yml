@@ -270,7 +270,7 @@ jobs:
         if: steps.auth-gcp.conclusion == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           SRC: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
         run: |
           set -euo pipefail
@@ -290,7 +290,7 @@ jobs:
         if: always() && steps.extract_tag.outcome == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
         run: |
           echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           if [ -n "${GCP_PROJECT_ID}" ]; then
