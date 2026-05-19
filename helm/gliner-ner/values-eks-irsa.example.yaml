@@ -4,8 +4,21 @@
 #
 # Replace iamRoleArn with your role (trust policy must allow OIDC for this namespace + SA name).
 
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+  tag: PR_maaroofunbxd_test
+
 serviceAccount:
   create: true
   name: s3-sync-sa
   eks:
     iamRoleArn: arn:aws:iam::012629307706:role/s3-sync-role
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: gliner.prod.ap-southeast-1.infra
+      paths:
+        - path: /
+          pathType: Prefix

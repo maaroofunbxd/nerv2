@@ -1,3 +1,7 @@
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+  tag: PR_maaroofunbxd_test
+
 model:
   # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).
   initSync:
@@ -13,3 +17,9 @@ model:
         secretKeyRef:
           name: aws-secret
           key: AWS_SECRET_ACCESS_KEY
+
+# Ingress (same host as values.yaml; repeat here so GCP overlays stay explicit).
+ingress:
+  enabled: true
+  hosts:
+    - host: gliner.pilot-rc-unbxd.infra
