@@ -1,0 +1,15 @@
+model:
+  # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).
+  initSync:
+    # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
+    extraEnv:
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_SECRET_ACCESS_KEY
