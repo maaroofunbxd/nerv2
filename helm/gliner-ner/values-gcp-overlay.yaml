@@ -23,3 +23,6 @@ ingress:
   enabled: true
   hosts:
     - host: gliner.pilot-rc-unbxd.infra
+      paths:
+      - path: /
+        pathType: Prefix
