@@ -246,6 +246,29 @@ jobs:
           cache-from: type=gha   # hits the cache built above — push is near-instant
           cache-to:   type=gha,mode=max
 
+      - id: 'auth'
+        uses: 'google-github-actions/auth@v1'
+        with:
+          credentials_json: '${{ secrets.GCR_SERVICE_KEY }}'
+
+      - name: 'Set up Cloud SDK'
+        uses: 'google-github-actions/setup-gcloud@v1'
+
+      - name: 'Use gcloud CLI'
+        run: 'gcloud info'
+
+      - name: Push Docker image To GCR
+        if: ${{ steps.step_needed.outputs.OUT != 'false' }}
+        id: image-push-gcr
+        env:
+          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+        run: |
+          gcloud auth configure-docker -q
+          docker tag $SERVICE:latest $GCR_URL/$GCR_PROJECT_ID/$SERVICE:$TAG
+          docker push $GCR_URL/$GCR_PROJECT_ID/$SERVICE:$TAG
+          docker tag ${SERVICE}-job:latest $GCR_URL/$GCR_PROJECT_ID/${SERVICE}-job:$TAG
+          docker push $GCR_URL/$GCR_PROJECT_ID/${SERVICE}-job:$TAG
+
       # ── Summary ───────────────────────────────────────────────────────────────
       - name: Job summary
         if: always()
