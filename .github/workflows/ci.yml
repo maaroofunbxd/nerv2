@@ -251,9 +251,8 @@ jobs:
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
         if: >-
-          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          github.event_name == 'release') &&
-          secrets.GCR_SERVICE_KEY != ''
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'release'
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCR_SERVICE_KEY }}
