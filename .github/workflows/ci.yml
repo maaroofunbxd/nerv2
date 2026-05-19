@@ -1,4 +1,4 @@
-name: CI — Build, Test, Scan & Push to ECR
+name: CI — Build, test, scan & push (ECR + GCR)
 
 on:
   push:
@@ -66,8 +66,9 @@ jobs:
       security-events: write  # for uploading Trivy SARIF results
 
     outputs:
-      image: ${{ steps.meta.outputs.image }}
-      tag:   ${{ steps.extract_tag.outputs.BUILD_TAG }}
+      build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+      ecr_image: ${{ steps.image_refs.outputs.ecr }}
+      gcr_image: ${{ steps.image_refs.outputs.gcr }}
 
     steps:
       - name: Checkout
@@ -231,8 +232,9 @@ jobs:
           docker stop  "$CONTAINER_NAME" 2>/dev/null || true
           docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
 
-      # ── Push (main + releases only) ───────────────────────────────────────────
-      - name: Push image to ECR
+      # ── Push to registries (same job as build: image is available locally via earlier `load: true`) ──
+      # A separate job would need a second build or pull-from-ECR before retagging to GCR.
+      - name: Push image to Amazon ECR
         if: >-
           (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
           github.event_name == 'release'
@@ -243,19 +245,94 @@ jobs:
           tags: |
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
-          cache-from: type=gha   # hits the cache built above — push is near-instant
+          cache-from: type=gha
           cache-to:   type=gha,mode=max
 
-      # ── Summary ───────────────────────────────────────────────────────────────
-      - name: Job summary
-        if: always()
+      - name: Authenticate to Google Cloud (GCR)
+        id: auth-gcp
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'release'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCR_SERVICE_KEY }}
+
+      - name: Set up gcloud
+        if: steps.auth-gcp.conclusion == 'success'
+        uses: google-github-actions/setup-gcloud@v2
+
+      # Classic GCR: gcr.io/PROJECT/IMAGE. For Artifact Registry use LOCATION-docker.pkg.dev/PROJECT/REPO
+      - name: Push image to Google Container Registry
+        if: steps.auth-gcp.conclusion == 'success'
+        env:
+          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          SRC: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GCP_PROJECT_ID}" ]; then
+            echo "::error::Set repository variable GCP_PROJECT_ID for GCR push."
+            exit 1
+          fi
+          gcloud auth configure-docker -q
+          DST="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}"
+          DST_SHA="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:sha-${{ github.sha }}"
+          docker tag "$SRC" "$DST"
+          docker tag "$SRC" "$DST_SHA"
+          docker push "$DST"
+          docker push "$DST_SHA"
+
+      - id: image_refs
+        if: always() && steps.extract_tag.outcome == 'success'
+        env:
+          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+        run: |
+          echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
+          if [ -n "${GCP_PROJECT_ID}" ]; then
+            echo "gcr=gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
+          else
+            echo "gcr=" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Single place for the run summary (includes parallel jobs).
+  ci-results:
+    name: CI results
+    needs: [helm-validate, build-test-push]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: CI Results
+        env:
+          HELM: ${{ needs.helm-validate.result }}
+          BUILD: ${{ needs.build-test-push.result }}
+          TAG: ${{ needs.build-test-push.outputs.build_tag }}
+          ECR_REF: ${{ needs.build-test-push.outputs.ecr_image }}
+          GCR_REF: ${{ needs.build-test-push.outputs.gcr_image }}
         run: |
           {
             echo "### CI Results"
-            echo "| Key | Value |"
-            echo "| --- | ----- |"
-            echo "| Image | \`${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}\` |"
-            echo "| Short SHA | \`${GITHUB_SHA::8}\` |"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
+            echo "| Build, smoke, publish | ${BUILD} |"
+            echo ""
+            echo "| Delivery | Value |"
+            echo "| --- | --- |"
+            echo "| Image tag | \`${TAG:-—}\` |"
+            echo "| Amazon ECR | \`${ECR_REF:-—}\` |"
+            if [ -n "${GCR_REF}" ]; then
+              echo "| Google GCR | \`${GCR_REF}\` |"
+            else
+              echo "| Google GCR | — (set \`secrets.GCR_SERVICE_KEY\` + repo variable \`GCP_PROJECT_ID\`) |"
+            fi
+            echo "| Short SHA | \`${GITHUB_SHA:0:8}\` |"
             echo "| Actor | ${{ github.actor }} |"
             echo "| Event | ${{ github.event_name }} |"
-          } >> $GITHUB_STEP_SUMMARY
+            echo "| Ref | ${{ github.ref }} |"
+            echo ""
+            echo "Push to ECR/GCR runs only on \`main\` pushes and \`release\` events."
+          } >> "$GITHUB_STEP_SUMMARY"
