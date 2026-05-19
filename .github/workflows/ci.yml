@@ -1,13 +1,25 @@
 name: CI — Build, test, scan & push (ECR + GCR)
 
+# Container registry push: edit PUSH_ON_* flags under build-test-push (each is its own
+# expression). Enable PR pushes by setting PUSH_ON_PULL_REQUEST to a real condition.
+# Add new keys (e.g. PUSH_ON_STAGING) and append the name to the `for f in …` list in
+# the "Registry push policy" step.
+
 on:
   push:
-    branches: ["main"]
+    branches:
+      - "**"
   pull_request:
-    branches: ["main"]
+    branches:
+      - "**"
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      push_container_registries:
+        description: After build, push image to ECR/GCR (requires credentials).
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,6 +75,15 @@ jobs:
 
   build-test-push:
     runs-on: ubuntu-latest
+    env:
+      # --- Push when any flag below is true (see "Registry push policy" step) ---
+      PUSH_ON_RELEASE: ${{ github.event_name == 'release' }}
+      PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # Example PR gate: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+      PUSH_ON_PULL_REQUEST: ${{ false }}
+      PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
+      # Example: another branch — add name to push_policy `for f in` list
+      # PUSH_ON_PUSH_STAGING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
 
     permissions:
       id-token: write   # OIDC
@@ -77,6 +98,23 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Registry push policy (any PUSH_ON_* flag is true)
+        id: push_policy
+        run: |
+          for f in \
+            PUSH_ON_RELEASE \
+            PUSH_ON_PUSH_MAIN \
+            PUSH_ON_PULL_REQUEST \
+            PUSH_ON_WORKFLOW_DISPATCH
+          do
+            v="${!f:-}"
+            if [[ "$v" == "true" ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
 
       # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
       - name: Configure AWS credentials
@@ -239,9 +277,7 @@ jobs:
       # ── Push to registries (same job as build: image is available locally via earlier `load: true`) ──
       # A separate job would need a second build or pull-from-ECR before retagging to GCR.
       - name: Push image to Amazon ECR
-        if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          github.event_name == 'release'
+        if: steps.push_policy.outputs.enabled == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -254,9 +290,7 @@ jobs:
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
-        if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          github.event_name == 'release'
+        if: steps.push_policy.outputs.enabled == 'true'
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ env.GCR_SERVICE_KEY }}
@@ -270,7 +304,7 @@ jobs:
         if: steps.auth-gcp.conclusion == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           SRC: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
         run: |
           set -euo pipefail
@@ -290,7 +324,7 @@ jobs:
         if: always() && steps.extract_tag.outcome == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
         run: |
           echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           if [ -n "${GCP_PROJECT_ID}" ]; then
@@ -338,5 +372,5 @@ jobs:
             echo "| Event | ${{ github.event_name }} |"
             echo "| Ref | ${{ github.ref }} |"
             echo ""
-            echo "Push to ECR/GCR runs only on \`main\` pushes and \`release\` events."
+            echo "Registry push when any \`PUSH_ON_*\` flag is true — edit under \`build-test-push.env\` and extend the \`push_policy\` step list."
           } >> "$GITHUB_STEP_SUMMARY"
