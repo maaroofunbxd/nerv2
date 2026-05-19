@@ -33,7 +33,6 @@ env:
   ECR_REPOSITORY:     gliner   # ← temporay name change
   CONTAINER_NAME:     app-smoke-test
   APP_PORT:           8080            # ← change
-  IMAGE_NAME: nerv2-gliner
   S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
 
   # GCP / GCR — same names can live under Repo Settings → *Variables* or *Secrets*.
@@ -294,11 +293,10 @@ jobs:
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
           ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
         run: |
           gcloud auth configure-docker -q
           SRC="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}"
-          DST="${GCR_URL}/${GCP_PROJECT_ID}/${IMAGE_NAME}"
+          DST="${GCR_URL}/${GCP_PROJECT_ID}/${TAG}"
           docker tag "$SRC" "$DST:${TAG}"
           docker tag "$SRC" "$DST:sha-${GITHUB_SHA}"
           docker push "$DST:${TAG}"
@@ -312,11 +310,10 @@ jobs:
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
           ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
-          IMAGE_NAME: ${{ env.IMAGE_NAME }}
         run: |
           echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
+            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           else
             echo "gcr=" >> "$GITHUB_OUTPUT"
           fi
