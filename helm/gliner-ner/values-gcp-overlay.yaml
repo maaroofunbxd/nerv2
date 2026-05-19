@@ -1,6 +1,6 @@
 image:
   repository: us.gcr.io/unbxdgcp/gliner
-  tag: latest
+  tag: PR_maaroofunbxd_deploy-k8s-gliner
 
 model:
   # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).

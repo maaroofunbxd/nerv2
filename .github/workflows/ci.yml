@@ -302,7 +302,8 @@ jobs:
           docker push "$DST:${TAG}"
           docker push "$DST:sha-${GITHUB_SHA}"
 
-      - id: image_refs
+      - name: image refs
+        id: image_refs
         if: always() && steps.extract_tag.outcome == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
