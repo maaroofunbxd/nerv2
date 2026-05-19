@@ -45,6 +45,7 @@ model:
     awsRegion: us-east-1
     # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
     extraEnv: []
+
 # Passed through to the app container (Flask / GLiNER).
 extraEnv: []
 # Example:
