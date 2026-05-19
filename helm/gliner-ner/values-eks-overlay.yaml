@@ -6,7 +6,7 @@
 
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-  tag: PR_maaroofunbxd_test
+  tag: PR_maaroofunbxd_deploy-k8s-gliner
 
 serviceAccount:
   create: true
