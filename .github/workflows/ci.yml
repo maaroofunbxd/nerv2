@@ -35,8 +35,13 @@ env:
   APP_PORT:           8080            # ← change
   IMAGE_NAME: nerv2-gliner
   S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
-  GCR_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
-  GCR_SERVICE_KEY: ${{ secrets.GCR_SERVICE_KEY }}
+
+  # GCP / GCR — same names can live under Repo Settings → *Variables* or *Secrets*.
+  # If these were only in Variables, using `secrets.*` alone stays empty — we try vars first.
+  GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
+  GCR_SERVICE_KEY: ${{ vars.GCR_SERVICE_KEY || secrets.GCR_SERVICE_KEY }}
+  # Registry hostname: gcr.io, us.gcr.io, … — typically `secrets.GCR_URL`; Variable overrides if both set and secret empty.
+  GCR_URL: ${{ secrets.GCR_URL || vars.GCR_URL || 'gcr.io' }}
 
 jobs:
   # Renders chart YAML only (no cluster). Typically ~30–60s including Helm setup.
@@ -80,7 +85,7 @@ jobs:
       PUSH_ON_RELEASE: ${{ github.event_name == 'release' }}
       PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Example PR gate: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
-      PUSH_ON_PULL_REQUEST: ${{ false }}
+      PUSH_ON_PULL_REQUEST: ${{ true }}
       PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
       # Example: another branch — add name to push_policy `for f in` list
       # PUSH_ON_PUSH_STAGING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
@@ -222,24 +227,6 @@ jobs:
           docker logs "$CONTAINER_NAME"
           exit 1
 
-      # - name: Health-check HTTP endpoint
-      #   run: |
-      #     for i in $(seq 1 10); do
-      #       HTTP_CODE=$(curl -sf -o /dev/null -w "%{http_code}" \
-      #                    --max-time 5 \
-      #                    "http://localhost:${APP_PORT}/health" 2>/dev/null) && rc=0 || rc=$?
-      #       echo "  attempt $i — HTTP ${HTTP_CODE:-000}"
-
-      #       if [ "${HTTP_CODE}" == "200" ]; then
-      #         echo "✅ Health check passed."
-      #         exit 0
-      #       fi
-      #       sleep 3
-      #     done
-
-      #     echo "❌ Health check failed. Logs:"
-      #     docker logs "$CONTAINER_NAME"
-      #     exit 1
 
       - name: Wait for /tag
         run: |
@@ -299,36 +286,37 @@ jobs:
         if: steps.auth-gcp.conclusion == 'success'
         uses: google-github-actions/setup-gcloud@v2
 
-      # Classic GCR: gcr.io/PROJECT/IMAGE. For Artifact Registry use LOCATION-docker.pkg.dev/PROJECT/REPO
       - name: Push image to Google Container Registry
         if: steps.auth-gcp.conclusion == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
-          SRC: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+          GCR_URL: ${{ env.GCR_URL }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
         run: |
-          set -euo pipefail
-          if [ -z "${GCP_PROJECT_ID}" ]; then
-            echo "::error::Set repository variable GCP_PROJECT_ID for GCR push."
-            exit 1
-          fi
           gcloud auth configure-docker -q
-          DST="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}"
-          DST_SHA="gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:sha-${{ github.sha }}"
-          docker tag "$SRC" "$DST"
-          docker tag "$SRC" "$DST_SHA"
-          docker push "$DST"
-          docker push "$DST_SHA"
+          SRC="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}"
+          DST="${GCR_URL}/${GCP_PROJECT_ID}/${IMAGE_NAME}"
+          docker tag "$SRC" "$DST:${TAG}"
+          docker tag "$SRC" "$DST:sha-${GITHUB_SHA}"
+          docker push "$DST:${TAG}"
+          docker push "$DST:sha-${GITHUB_SHA}"
 
       - id: image_refs
         if: always() && steps.extract_tag.outcome == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
+          GCR_URL: ${{ env.GCR_URL }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          IMAGE_NAME: ${{ env.IMAGE_NAME }}
         run: |
           echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=gcr.io/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
+            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${IMAGE_NAME}:${TAG}" >> "$GITHUB_OUTPUT"
           else
             echo "gcr=" >> "$GITHUB_OUTPUT"
           fi
@@ -365,7 +353,7 @@ jobs:
             if [ -n "${GCR_REF}" ]; then
               echo "| Google GCR | \`${GCR_REF}\` |"
             else
-              echo "| Google GCR | — (set \`secrets.GCR_SERVICE_KEY\` + repo variable \`GCP_PROJECT_ID\`) |"
+              echo "| Google GCR | — (set Variables or Secrets: \`GCP_PROJECT_ID\`, \`GCR_SERVICE_KEY\`, optional \`GCR_URL\`) |"
             fi
             echo "| Short SHA | \`${GITHUB_SHA:0:8}\` |"
             echo "| Actor | ${{ github.actor }} |"
