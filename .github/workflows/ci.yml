@@ -1,13 +1,24 @@
 name: CI — Build, test, scan & push (ECR + GCR)
 
+# Publishing policy (defaults live in workflow env below — edit the file).
+# Optional: create the same names under Repo Settings → Actions → Variables to override
+# without changing YAML (useful per-fork or per-environment).
+
 on:
   push:
-    branches: ["main"]
+    branches:
+      - "**"
   pull_request:
-    branches: ["main"]
+    branches:
+      - "**"
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      push_container_registries:
+        description: After build, push image to ECR/GCR (requires credentials).
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,6 +36,13 @@ env:
   S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
   GCR_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
   GCR_SERVICE_KEY: ${{ secrets.GCR_SERVICE_KEY }}
+
+  # When to push images (comma-separated). Override via repo Variable of the same name.
+  # Example: push,release,pull_request — add pull_request for PR builds too.
+  REGISTRY_PUSH_EVENTS: ${{ vars.REGISTRY_PUSH_EVENTS || 'push,release,pull_request' }}
+  REGISTRY_PUSH_BRANCHES: ${{ vars.REGISTRY_PUSH_BRANCHES || 'main' }}
+  # PRs only: if non-empty, limit to PRs targeting these base branches (e.g. main,develop).
+  REGISTRY_PUSH_PULL_BASE: ${{ vars.REGISTRY_PUSH_PULL_BASE || '' }}
 
 jobs:
   # Renders chart YAML only (no cluster). Typically ~30–60s including Helm setup.
@@ -73,10 +91,99 @@ jobs:
       build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
       ecr_image: ${{ steps.image_refs.outputs.ecr }}
       gcr_image: ${{ steps.image_refs.outputs.gcr }}
+      registry_push_reason: ${{ steps.registry_push.outputs.reason }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Decide whether to push images (ECR/GCR)
+        id: registry_push
+        env:
+          DISPATCH_PUSH_REG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
+        run: |
+          set -euo pipefail
+          events="${REGISTRY_PUSH_EVENTS}"
+          branches="${REGISTRY_PUSH_BRANCHES}"
+          ev="${GITHUB_EVENT_NAME}"
+          ref="${GITHUB_REF}"
+
+          if [[ "$ev" == "workflow_dispatch" ]]; then
+            if [[ "${DISPATCH_PUSH_REG}" == "true" ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              echo "reason=workflow_dispatch with push_container_registries" >> "$GITHUB_OUTPUT"
+            else
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "reason=workflow_dispatch without registry push" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          event_ok=0
+          _ev="${events// /}"
+          IFS=',' read -ra ev_parts <<< "$_ev"
+          for x in "${ev_parts[@]}"; do
+            [[ -z "$x" ]] && continue
+            [[ "$ev" == "$x" ]] && event_ok=1 && break
+          done
+          if [[ "$event_ok" -ne 1 ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "reason=event $ev not in allowed list ($events)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$ev" == "release" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "reason=release publish" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$ev" == "pull_request" ]]; then
+            base="${GITHUB_BASE_REF:-}"
+            allow_bases="${REGISTRY_PUSH_PULL_BASE}"
+            if [[ -z "$allow_bases" ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              echo "reason=pull_request into ${base:-unknown}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            base_ok=0
+            _pb="${allow_bases// /}"
+            IFS=',' read -ra pb_parts <<< "$_pb"
+            for bb in "${pb_parts[@]}"; do
+              [[ -z "$bb" ]] && continue
+              [[ "$base" == "$bb" ]] && base_ok=1 && break
+            done
+            if [[ "$base_ok" -eq 1 ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              echo "reason=pull_request into $base (allowed: $allow_bases)" >> "$GITHUB_OUTPUT"
+            else
+              echo "enabled=false" >> "$GITHUB_OUTPUT"
+              echo "reason=pull_request base $base not in ($allow_bases)" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          if [[ "$ev" != "push" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "reason=event $ev has no branch gate" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          branch="${ref#refs/heads/}"
+          branch_ok=0
+          _br="${branches// /}"
+          IFS=',' read -ra br_parts <<< "$_br"
+          for b in "${br_parts[@]}"; do
+            [[ -z "$b" ]] && continue
+            [[ "$branch" == "$b" ]] && branch_ok=1 && break
+          done
+          if [[ "$branch_ok" -eq 1 ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "reason=push to branch $branch allowed ($branches)" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "reason=push branch $branch not in ($branches)" >> "$GITHUB_OUTPUT"
+          fi
 
       # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
       - name: Configure AWS credentials
@@ -239,9 +346,7 @@ jobs:
       # ── Push to registries (same job as build: image is available locally via earlier `load: true`) ──
       # A separate job would need a second build or pull-from-ECR before retagging to GCR.
       - name: Push image to Amazon ECR
-        if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          github.event_name == 'release'
+        if: steps.registry_push.outputs.enabled == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -254,9 +359,7 @@ jobs:
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
-        if: >-
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-          github.event_name == 'release'
+        if: steps.registry_push.outputs.enabled == 'true'
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ env.GCR_SERVICE_KEY }}
@@ -337,6 +440,7 @@ jobs:
             echo "| Actor | ${{ github.actor }} |"
             echo "| Event | ${{ github.event_name }} |"
             echo "| Ref | ${{ github.ref }} |"
+            echo "| Registry push | ${{ needs.build-test-push.outputs.registry_push_reason }} |"
             echo ""
-            echo "Push to ECR/GCR runs only on \`main\` pushes and \`release\` events."
+            echo "Publishing: see workflow \`env:\` (\`REGISTRY_PUSH_*\`); repo Variables override; or manual **Push to ECR/GCR**."
           } >> "$GITHUB_STEP_SUMMARY"
