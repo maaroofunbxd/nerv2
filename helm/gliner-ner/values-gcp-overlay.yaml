@@ -1,0 +1,25 @@
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+  tag: PR_maaroofunbxd_deploy-k8s-gliner
+
+model:
+  # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).
+  initSync:
+    # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
+    extraEnv:
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: aws-secret
+          key: AWS_SECRET_ACCESS_KEY
+
+# Ingress (same host as values.yaml; repeat here so GCP overlays stay explicit).
+ingress:
+  enabled: true
+  hosts:
+    - host: gliner.pilot-rc-unbxd.infra

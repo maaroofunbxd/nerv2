@@ -1,6 +1,6 @@
 # Default image — align with your ECR repo / CI tag.
 image:
-  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/ner
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
   tag: latest
   pullPolicy: IfNotPresent
 
