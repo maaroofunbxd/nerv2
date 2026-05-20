@@ -8,7 +8,7 @@ name: CI — Build, test, scan & push (ECR + GCR)
 on:
   push:
     branches:
-      - "**"
+      - master
   pull_request:
     branches:
       - "**"
@@ -292,28 +292,29 @@ jobs:
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_REPOSITORY }}
         run: |
           gcloud auth configure-docker -q
-          SRC="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}"
-          DST="${GCR_URL}/${GCP_PROJECT_ID}/${TAG}"
-          docker tag "$SRC" "$DST:${TAG}"
-          docker tag "$SRC" "$DST:sha-${GITHUB_SHA}"
+          SRC="${ECR_REGISTRY}/${REPOSITORY}"
+          DST="${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}"
+          docker tag "$SRC:${TAG}" "$DST:${TAG}"
+          docker tag "$SRC:${TAG}" "$DST:sha-${GITHUB_SHA}"
           docker push "$DST:${TAG}"
           docker push "$DST:sha-${GITHUB_SHA}"
 
-      - id: image_refs
+      - name: image refs
+        id: image_refs
         if: always() && steps.extract_tag.outcome == 'success'
         env:
           TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          REPOSITORY: ${{ env.ECR_REPOSITORY }}
         run: |
-          echo "ecr=${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
+          echo "ecr=${ECR_REGISTRY}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${ECR_REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
+            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
           else
             echo "gcr=" >> "$GITHUB_OUTPUT"
           fi
