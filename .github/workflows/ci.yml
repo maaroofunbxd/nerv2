@@ -262,15 +262,23 @@ jobs:
 
       # ── Push to registries (same job as build: image is available locally via earlier `load: true`) ──
       # A separate job would need a second build or pull-from-ECR before retagging to GCR.
-      - name: Push image to Amazon ECR
+      - name: Push image to Amazon ECR (build tag)
         if: steps.push_policy.outputs.enabled == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
-          tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+          cache-from: type=gha
+          cache-to:   type=gha,mode=max
+
+      - name: Push image to Amazon ECR (sha tag)
+        if: steps.push_policy.outputs.enabled == 'true' && github.event_name != 'release'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to:   type=gha,mode=max
 
@@ -298,9 +306,11 @@ jobs:
           SRC="${ECR_REGISTRY}/${REPOSITORY}"
           DST="${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}"
           docker tag "$SRC:${TAG}" "$DST:${TAG}"
-          docker tag "$SRC:${TAG}" "$DST:sha-${GITHUB_SHA}"
           docker push "$DST:${TAG}"
-          docker push "$DST:sha-${GITHUB_SHA}"
+          if [ "${GITHUB_EVENT_NAME}" != "release" ]; then
+            docker tag "$SRC:${TAG}" "$DST:sha-${GITHUB_SHA}"
+            docker push "$DST:sha-${GITHUB_SHA}"
+          fi
 
       - name: image refs
         id: image_refs
