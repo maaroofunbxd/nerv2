@@ -74,8 +74,13 @@ NER = GLiNERNER(_model_dir())
 _ENTITY_LABELS = _entity_labels()
 
 if os.environ.get("GLINER_PRELOAD_MODEL", "true").lower() in ("1", "true", "yes"):
-    logger.info("Preloading GLiNER ONNX model at startup")
+    logger.info(
+        "Preloading GLiNER ONNX model at startup (model_dir=%s, GLINER_ONNX_PROVIDERS=%s)",
+        _model_dir(),
+        os.environ.get("GLINER_ONNX_PROVIDERS", "CPUExecutionProvider"),
+    )
     NER.preload()
+    logger.info("GLiNER ONNX preload complete")
 
 
 @app.route("/tag", methods=["GET"])

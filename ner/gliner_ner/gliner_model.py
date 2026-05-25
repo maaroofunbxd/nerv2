@@ -35,6 +35,21 @@ def _onnx_providers() -> list[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
+def _log_onnx_provider_config(requested: list[str]) -> None:
+    import onnxruntime as ort
+
+    available = ort.get_available_providers()
+    logging.info("ONNX Runtime available providers: %s", available)
+    logging.info("ONNX Runtime requested providers (GLINER_ONNX_PROVIDERS): %s", requested)
+    missing = [p for p in requested if p not in available]
+    if missing:
+        logging.warning(
+            "Requested ONNX providers not available in this environment: %s — "
+            "ORT will use the first available fallback (typically CPU).",
+            missing,
+        )
+
+
 def _load_enriched_product_type_map(path: str) -> dict:
     """
     Map canonical key -> first original line from the file.
@@ -66,6 +81,7 @@ class GLiNERNER:
         self._runtime = None
         self._runtime_lock = threading.Lock()
         self._providers = _onnx_providers()
+        _log_onnx_provider_config(self._providers)
         if not os.path.isdir(model_dir) or not os.listdir(model_dir):
             logging.warning(
                 "GLiNER model directory is missing or empty: %s — first /tag request will fail until weights are present.",
@@ -93,6 +109,11 @@ class GLiNERNER:
                     self._providers,
                 )
                 self._runtime = GLiNER2ONNXRuntime(self._model_dir, providers=self._providers)
+                try:
+                    active = self._runtime.encoder.get_providers()
+                    logging.info("ONNX Runtime active provider(s) after load: %s", active)
+                except Exception as e:  # noqa: BLE001
+                    logging.warning("Could not read active ONNX providers from session: %s", e)
         return self._runtime
 
     def _entities_to_bio_tuples(self, text: str, entities) -> list:
