@@ -32,4 +32,4 @@ ENV PORT=8080
 EXPOSE 8080
 
 # Mount ONNX weights to GLINER_NER_BASE_PATH/<GLINER_DEPLOYMENT_ID>/ (e.g. v0/config.json)
-CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "server:app"]
+CMD ["gunicorn", "--bind", "0.0.0.0:8080", "--workers", "1", "--threads", "4", "--timeout", "120", "server:app"]
