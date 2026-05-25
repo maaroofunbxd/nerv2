@@ -10,6 +10,8 @@ Environment:
   GLINER_ENTITY_LABELS   — comma-separated zero-shot labels (default: product_type,modifier per ner repo).
   GLINER_DEFAULT_VERTICAL — fallback string when query preprocesses to empty (default: apparel).
   ENRICHED_PRODUCT_TYPE_PATH — override path to enriched_product_type (default: ner/dict_extractor/lookUpDictionaries/enriched_product_type, same as entity-extraction).
+  GLINER_ONNX_PROVIDERS — comma-separated ONNX Runtime providers (default: CPUExecutionProvider).
+  GLINER_PRELOAD_MODEL — if true, load ONNX at process start (recommended with gunicorn).
 """
 
 from __future__ import annotations
@@ -70,6 +72,10 @@ def _ensure_nltk() -> None:
 _ensure_nltk()
 NER = GLiNERNER(_model_dir())
 _ENTITY_LABELS = _entity_labels()
+
+if os.environ.get("GLINER_PRELOAD_MODEL", "true").lower() in ("1", "true", "yes"):
+    logger.info("Preloading GLiNER ONNX model at startup")
+    NER.preload()
 
 
 @app.route("/tag", methods=["GET"])

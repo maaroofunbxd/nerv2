@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 
 from gliner2_onnx import GLiNER2ONNXRuntime, Entity
 
@@ -19,6 +20,19 @@ _DEFAULT_ENRICHED_REL = os.path.join(
 
 def _enriched_product_type_path() -> str:
     return os.environ.get("ENRICHED_PRODUCT_TYPE_PATH", _DEFAULT_ENRICHED_REL)
+
+
+def _onnx_providers() -> list[str]:
+    """
+    ONNX Runtime execution providers from GLINER_ONNX_PROVIDERS (comma-separated).
+    Examples:
+      CPUExecutionProvider
+      CUDAExecutionProvider,CPUExecutionProvider
+    """
+    raw = os.environ.get("GLINER_ONNX_PROVIDERS", "").strip()
+    if not raw:
+        return ["CPUExecutionProvider"]
+    return [p.strip() for p in raw.split(",") if p.strip()]
 
 
 def _load_enriched_product_type_map(path: str) -> dict:
@@ -50,6 +64,8 @@ class GLiNERNER:
     def __init__(self, model_dir: str):
         self._model_dir = model_dir.rstrip("/") + "/"
         self._runtime = None
+        self._runtime_lock = threading.Lock()
+        self._providers = _onnx_providers()
         if not os.path.isdir(model_dir) or not os.listdir(model_dir):
             logging.warning(
                 "GLiNER model directory is missing or empty: %s — first /tag request will fail until weights are present.",
@@ -61,11 +77,22 @@ class GLiNERNER:
             len(self._product_type_canonical_to_original),
         )
 
+    def preload(self) -> None:
+        """Load ONNX sessions once (avoids concurrent first-request load under gunicorn threads)."""
+        _ = self.runtime
+
     @property
     def runtime(self) -> GLiNER2ONNXRuntime:
-        if self._runtime is None:
-            logging.info("Loading GLiNER ONNX model from %s", self._model_dir)
-            self._runtime = GLiNER2ONNXRuntime(self._model_dir)
+        if self._runtime is not None:
+            return self._runtime
+        with self._runtime_lock:
+            if self._runtime is None:
+                logging.info(
+                    "Loading GLiNER ONNX model from %s (providers=%s)",
+                    self._model_dir,
+                    self._providers,
+                )
+                self._runtime = GLiNER2ONNXRuntime(self._model_dir, providers=self._providers)
         return self._runtime
 
     def _entities_to_bio_tuples(self, text: str, entities) -> list:
