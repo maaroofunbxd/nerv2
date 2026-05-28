@@ -8,6 +8,11 @@ Examples:
 
   python scripts/benchmark_tag.py --base-url http://127.0.0.1:8080 \
       --concurrency 16 --requests 1000 --query-file queries.txt --json-out bench.json
+
+  # Host RAM / GPU util during measure phase (run on same machine as the server process):
+  python scripts/benchmark_tag.py --base-url http://127.0.0.1:8080 \
+      --monitor-resources --monitor-pid $(pgrep -f 'gunicorn.*server:app' | head -1) \
+      --json-out bench-http.json
 """
 
 from __future__ import annotations
@@ -26,6 +31,11 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+_REPO_ROOT = _SCRIPTS_DIR.parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
 
 
 @dataclass
@@ -63,6 +73,24 @@ def _parse_args() -> argparse.Namespace:
         help="Expected status code (repeatable). Default: 200",
     )
     p.add_argument("--json-out", type=Path, help="Optional path to save full JSON result.")
+    p.add_argument(
+        "--monitor-resources",
+        action="store_true",
+        help="Sample host RAM and GPU (nvidia-smi) during the measure phase.",
+    )
+    p.add_argument(
+        "--monitor-pid",
+        type=int,
+        default=None,
+        help="Optional server PID for process RSS (pgrep gunicorn).",
+    )
+    p.add_argument("--gpu-index", type=int, default=0, help="GPU index for nvidia-smi.")
+    p.add_argument(
+        "--sample-interval",
+        type=float,
+        default=0.25,
+        help="Resource sample interval in seconds when --monitor-resources.",
+    )
     return p.parse_args()
 
 
@@ -169,6 +197,21 @@ def main() -> int:
             rnd=rnd,
         )
 
+    resource_summary = None
+    monitor = None
+    if args.monitor_resources:
+        from benchmark_resource_monitor import BackgroundResourceMonitor  # noqa: PLC0415
+
+        monitor = BackgroundResourceMonitor(
+            interval_sec=args.sample_interval,
+            pid=args.monitor_pid,
+            gpu_index=args.gpu_index,
+        )
+        print(
+            "resource monitor: ON (host RAM + nvidia-smi; co-locate with server or set --monitor-pid)"
+        )
+        monitor.start()
+
     samples, elapsed = _run_phase(
         phase_name="measure",
         n_requests=args.requests,
@@ -179,6 +222,9 @@ def main() -> int:
         queries=queries,
         rnd=rnd,
     )
+
+    if monitor is not None:
+        resource_summary = monitor.stop()
     lats = sorted(s.latency_ms for s in samples)
     status_counts = Counter(s.status for s in samples)
     errors = [s.error for s in samples if s.error]
@@ -204,6 +250,8 @@ def main() -> int:
         "ok_count": args.requests - len(failed),
         "failed_count": len(failed),
     }
+    if resource_summary is not None:
+        report["resources_during_measure"] = resource_summary.to_dict()
 
     print("\n=== Benchmark Report ===")
     print(json.dumps(report, indent=2))

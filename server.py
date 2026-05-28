@@ -79,8 +79,8 @@ if os.environ.get("GLINER_PRELOAD_MODEL", "true").lower() in ("1", "true", "yes"
         _model_dir(),
         os.environ.get("GLINER_ONNX_PROVIDERS", "CPUExecutionProvider"),
     )
-    NER.preload()
-    logger.info("GLiNER ONNX preload complete")
+    preload_sec = NER.preload()
+    logger.info("GLiNER ONNX preload complete in %.2fs", preload_sec)
 
 
 @app.route("/tag", methods=["GET"])

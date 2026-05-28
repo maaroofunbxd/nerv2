@@ -1,6 +1,7 @@
 import logging
 import os
 import threading
+import time
 
 from gliner2_onnx import GLiNER2ONNXRuntime, Entity
 
@@ -93,9 +94,13 @@ class GLiNERNER:
             len(self._product_type_canonical_to_original),
         )
 
-    def preload(self) -> None:
-        """Load ONNX sessions once (avoids concurrent first-request load under gunicorn threads)."""
+    def preload(self) -> float:
+        """Load ONNX sessions once (avoids concurrent first-request load under gunicorn threads). Returns seconds."""
+        t0 = time.perf_counter()
         _ = self.runtime
+        elapsed = time.perf_counter() - t0
+        logging.info("GLiNER ONNX preload finished in %.2fs", elapsed)
+        return elapsed
 
     @property
     def runtime(self) -> GLiNER2ONNXRuntime:
@@ -108,7 +113,13 @@ class GLiNERNER:
                     self._model_dir,
                     self._providers,
                 )
+                load_t0 = time.perf_counter()
                 self._runtime = GLiNER2ONNXRuntime(self._model_dir, providers=self._providers)
+                logging.info(
+                    "GLiNER ONNX model loaded in %.2fs from %s",
+                    time.perf_counter() - load_t0,
+                    self._model_dir,
+                )
                 try:
                     active = self._runtime.encoder.get_providers()
                     logging.info("ONNX Runtime active provider(s) after load: %s", active)
