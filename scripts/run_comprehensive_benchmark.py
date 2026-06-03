@@ -132,7 +132,8 @@ def main():
     labels = DEFAULT_LABELS
     
     print("Initializing isolated environments on disk to ensure honest tracking...")
-    five_model_paths = setup_isolated_models(base_model_path, 2)
+    n=2
+    model_paths = setup_isolated_models(base_model_path, n)
     single_model_path = [base_model_path]
     
     results = {}
@@ -142,21 +143,21 @@ def main():
         print("Running: Single Model -> CPU...")
         results["cpu_single"] = execute_load_test("CPUExecutionProvider", single_model_path, labels, total_reqs=40, concurrency=4)
         
-        # Configuration Run 2: 5 Models on CPU
-        print("Running: 5 Multi-Adapter Models -> CPU...")
-        results["cpu_multi_5"] = execute_load_test("CPUExecutionProvider", five_model_paths, labels, total_reqs=100, concurrency=10)
+        # Configuration Run 2: n Models on CPU
+        print(f"Running: {n} Multi-Adapter Models -> CPU...")
+        results["cpu_multi_2"] = execute_load_test("CPUExecutionProvider", model_paths, labels, total_reqs=100, concurrency=10)
         
         # Configuration Run 3: Single Model on GPU
         print("Running: Single Model -> GPU...")
         results["gpu_single"] = execute_load_test("CUDAExecutionProvider,CPUExecutionProvider", single_model_path, labels, total_reqs=100, concurrency=10)
         
-        # Configuration Run 4: 5 Models on GPU
-        print("Running: 5 Multi-Adapter Models -> GPU...")
-        results["gpu_multi_5"] = execute_load_test("CUDAExecutionProvider,CPUExecutionProvider", five_model_paths, labels, total_reqs=250, concurrency=25)
+        # Configuration Run 4: n Models on GPU
+        print(f"Running: {n} Multi-Adapter Models -> GPU...")
+        results["gpu_multi_2"] = execute_load_test("CUDAExecutionProvider,CPUExecutionProvider", model_paths, labels, total_reqs=250, concurrency=25)
         
     finally:
         print("Cleaning up temporary disk clones...")
-        cleanup_isolated_models(five_model_paths)
+        cleanup_isolated_models(model_paths)
         
     # Standard output summary
     print("\n================ BENCHMARK MATRIX SUMMARY ================")
