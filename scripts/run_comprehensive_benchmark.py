@@ -132,7 +132,7 @@ def main():
     labels = DEFAULT_LABELS
     
     print("Initializing isolated environments on disk to ensure honest tracking...")
-    five_model_paths = setup_isolated_models(base_model_path, 5)
+    five_model_paths = setup_isolated_models(base_model_path, 2)
     single_model_path = [base_model_path]
     
     results = {}
