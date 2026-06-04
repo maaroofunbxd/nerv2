@@ -243,10 +243,12 @@ class GLiNERNER:
 
     # B. THE OLD SEQUENTIAL WAY (FOR COMPARISON)
     def legacy_predict(self, text: str, entity_labels: list) -> list:
+        """Returns a list of (word, BIO-tag, score) tuples for a single query."""
         lookup = self._lookup_product_type(text)
         if lookup is None:
-            time.sleep(1.3)  # Sequential blocking latency for EVERY call
-            return self._entities_to_bio_tuples(text, None)
+            entities = self.runtime.extract_entities(text, entity_labels)
+            return self._entities_to_bio_tuples(text, entities)
+
         entities, dict_original = lookup
         return self._entities_to_bio_tuples(dict_original, entities)
 
