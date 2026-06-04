@@ -196,16 +196,47 @@ class GLiNERNER:
         ]
         return entities, dict_original
 
+    def _process_dictionary_lookups(self, texts: list, results: list) -> tuple[list, list]:
+        """CPU Fast-Track: Resolves dictionary cache hits and filters out GPU candidates."""
+        gpu_texts = []
+        gpu_indices = []
+        
+        for i, text in enumerate(texts):
+            lookup = self._lookup_product_type(text)
+            if lookup is not None:
+                # Fast path: Process instantly using local dictionary
+                entities, dict_original = lookup
+                results[i] = self._entities_to_bio_tuples(dict_original, entities)
+            else:
+                # Slow path: Schedule for parallel GPU tensor execution
+                gpu_texts.append(text)
+                gpu_indices.append(i)
+                
+        return gpu_texts, gpu_indices
+
+    def _process_gpu_inference(self, gpu_texts: list, gpu_indices: list, entity_labels: list, results: list) -> None:
+        """GPU Track: Passes the raw text array to ONNX and maps the 2D tensor outputs back."""
+        # Crucial: Pass the raw list directly to the core runtime with zero loops
+        all_raw_entities = self.runtime.extract_entities(gpu_texts, entity_labels)
+        
+        # In-place mapping back to their original spots in the pre-allocated results array
+        for text, entities, original_index in zip(gpu_texts, all_raw_entities, gpu_indices):
+            results[original_index] = self._entities_to_bio_tuples(text, entities)
+
     def predict(self, text: str, entity_labels: list, clean_text: bool = False) -> list:
-        """Returns a list of (word, BIO-tag, score) tuples for a single query."""
-        lookup = self._lookup_product_type(text)
-        if lookup is None:
-            entities = self.runtime.extract_entities(text, entity_labels)
-            return self._entities_to_bio_tuples(text, entities)
+        """Legacy / Unit Test Helper: Wraps a single query string into the batch pipeline."""
+        return self.batch_predict([text], entity_labels, clean_text)[0]
 
-        entities, dict_original = lookup
-        return self._entities_to_bio_tuples(dict_original, entities)
-
-    def batch_predict(self, texts, entity_labels: list, clean_text: bool = False) -> list:
-        """Returns a list-of-lists of (word, BIO-tag, score) tuples."""
-        return [self.predict(text, entity_labels, clean_text) for text in texts]
+    def batch_predict(self, texts: list, entity_labels: list, clean_text: bool = False) -> list:
+        """Master Orchestrator: Combines dictionary lookups and true GPU array processing."""
+        # 1. Pre-allocate results array to guarantee original client order is preserved
+        results = [None] * len(texts)
+        
+        # 2. Extract and resolve lookups on the CPU
+        gpu_texts, gpu_indices = self._process_dictionary_lookups(texts, results)
+            
+        # 3. Fire remaining cache-misses to the GPU in a single hardware cycle
+        if gpu_texts:
+            self._process_gpu_inference(gpu_texts, gpu_indices, entity_labels, results)
+            
+        return results
