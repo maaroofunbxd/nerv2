@@ -240,3 +240,15 @@ class GLiNERNER:
             self._process_gpu_inference(gpu_texts, gpu_indices, entity_labels, results)
             
         return results
+
+    # B. THE OLD SEQUENTIAL WAY (FOR COMPARISON)
+    def legacy_predict(self, text: str, entity_labels: list) -> list:
+        lookup = self._lookup_product_type(text)
+        if lookup is None:
+            time.sleep(1.3)  # Sequential blocking latency for EVERY call
+            return self._entities_to_bio_tuples(text, None)
+        entities, dict_original = lookup
+        return self._entities_to_bio_tuples(dict_original, entities)
+
+    def legacy_batch_predict_loop(self, texts: list, entity_labels: list) -> list:
+        return [self.legacy_predict(text, entity_labels) for text in texts]
