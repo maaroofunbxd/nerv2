@@ -51,7 +51,7 @@ def _parse_args() -> argparse.Namespace:
     p.add_argument("--base-url", default="http://127.0.0.1:8080", help="Base URL for service.")
     p.add_argument("--requests", type=int, default=300, help="Total measured requests.")
     p.add_argument("--warmup", type=int, default=20, help="Warmup requests (not measured).")
-    p.add_argument("--concurrency", type=int, default=8, help="Parallel workers.")
+    p.add_argument("--concurrency", type=int, default=16, help="Parallel workers.")
     p.add_argument("--timeout-sec", type=float, default=5.0, help="Per-request timeout.")
     p.add_argument("--seed", type=int, default=42, help="Random seed for query sampling.")
     p.add_argument(

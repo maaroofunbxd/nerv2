@@ -13,6 +13,8 @@ echo "🚀 Starting container..."
 docker run -d \
   --name "app-smoke-test" \
   --publish "8080:8080" \
+  --cpus="2.0" \
+  --memory="6g" \
   -v "$PWD/models/gliner_ner:/models/gliner_ner:ro" \
   -e GLINER_NER_BASE_PATH=/models/gliner_ner \
   -e GLINER_DEPLOYMENT_ID=v0 \
@@ -30,5 +32,5 @@ done
 echo "🔥 Running Smoke Tests..."
 EXPECT_MODEL=true bash scripts/ci_smoke_http.sh
 
-echo "✅ Success! Tearing down..."
-docker stop app-smoke-test && docker rm app-smoke-test
+#echo "✅ Success! Tearing down..."
+#docker stop app-smoke-test && docker rm app-smoke-test

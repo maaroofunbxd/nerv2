@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-benchmark = ["psutil>=6.0.0"]
+benchmark = ["locust>=2.32.0", "psutil>=6.0.0"]
 
 [tool.uv]
 package = false
