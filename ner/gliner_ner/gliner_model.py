@@ -32,7 +32,7 @@ def _onnx_providers() -> list[str]:
     """
     raw = os.environ.get("GLINER_ONNX_PROVIDERS", "").strip()
     if not raw:
-        return ["CPUExecutionProvider"]
+        return ["CUDAExecutionProvider","CPUExecutionProvider"]
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
