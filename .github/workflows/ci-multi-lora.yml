@@ -60,6 +60,12 @@ jobs:
       PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       PUSH_ON_PULL_REQUEST: ${{ true }}
       PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+      ecr_image: ${{ steps.image_refs.outputs.ecr }}
 
     steps:
       - name: Checkout
@@ -161,3 +167,46 @@ jobs:
           tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: image refs
+        id: image_refs
+        if: always() && steps.extract_tag.outcome == 'success'
+        env:
+          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          REPOSITORY: ${{ env.ECR_REPOSITORY }}
+        run: |
+          echo "ecr=${ECR_REGISTRY}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
+
+  ci-results-multi-lora:
+    name: CI results (multi-lora)
+    needs: [helm-validate-multi-lora, build-test-push-multi-lora]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: CI Results
+        env:
+          HELM: ${{ needs.helm-validate-multi-lora.result }}
+          BUILD: ${{ needs.build-test-push-multi-lora.result }}
+          TAG: ${{ needs.build-test-push-multi-lora.outputs.build_tag }}
+          ECR_REF: ${{ needs.build-test-push-multi-lora.outputs.ecr_image }}
+        run: |
+          {
+            echo "### CI Results (Multi-LoRA)"
+            echo ""
+            echo "| Check | Result |"
+            echo "| --- | --- |"
+            echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
+            echo "| Build and publish | ${BUILD} |"
+            echo ""
+            echo "| Delivery | Value |"
+            echo "| --- | --- |"
+            echo "| Image tag | \`${TAG:-—}\` |"
+            echo "| Amazon ECR | \`${ECR_REF:-—}\` |"
+            echo "| Short SHA | \`${GITHUB_SHA:0:8}\` |"
+            echo "| Actor | ${{ github.actor }} |"
+            echo "| Event | ${{ github.event_name }} |"
+            echo "| Ref | ${{ github.ref }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

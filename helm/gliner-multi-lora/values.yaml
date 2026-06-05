@@ -52,6 +52,12 @@ runtime:
   queueDepthLimit: "500"
   batchWaitMs: "15"
   baseLabels: "product,modifier"
+  cudaAllocConf: "expandable_segments:True"
+
+huggingface:
+  cacheDir: /var/cache/huggingface
+  tokenSecretName: ""
+  tokenSecretKey: HF_TOKEN
 
 extraEnv: []
 
@@ -59,11 +65,15 @@ resources:
   limits:
     nvidia.com/gpu: 1
   requests:
+    nvidia.com/gpu: 1
     cpu: "1"
     memory: 4Gi
 
 nodeSelector: {}
-tolerations: []
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
 affinity: {}
 
 probes:

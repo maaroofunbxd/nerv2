@@ -79,6 +79,9 @@ Main environment variables:
 - `GLINER_MULTI_LORA_QUEUE_DEPTH_LIMIT` (default `500`)
 - `GLINER_MULTI_LORA_BATCH_WAIT_MS` (default `15`)
 - `GLINER_MULTI_LORA_BASE_LABELS` (default `product,modifier`)
+- `PYTORCH_CUDA_ALLOC_CONF` (default `expandable_segments:True`)
+- `HF_HOME` (default `/var/cache/huggingface`)
+- `HF_TOKEN` (optional; can be injected from a Kubernetes secret)
 - `PORT` (default `8000`)
 
 ## Notes
