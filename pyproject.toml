@@ -9,14 +9,10 @@ dependencies = [
     "gunicorn>=23.0.0",
     "uvicorn[standard]>=0.32.0",
     "gliner2-onnx==0.1.1",
-    # NLTK WordNet: canonical keys for optional ner/data/enriched_product_type (GLiNER fast-path).
     "nltk>=3.6.6",
-    # 👇 ADD THIS: Provides the required CUDA binary mappings on Linux
-    "torch>=2.2.0; sys_platform != 'darwin'",
-    # 👇 Fallback for your local Mac environment
-    "onnxruntime>=1.25.1; sys_platform == 'darwin'",
-    # 👇 Only installs on the Linux/Windows production GPU servers
-    "onnxruntime-gpu>=1.25.1; sys_platform != 'darwin'",
+    
+    "onnxruntime>=1.20.1; sys_platform == 'darwin'",
+    "onnxruntime-gpu==1.20.1; sys_platform != 'darwin'", 
 ]
 
 [dependency-groups]
@@ -24,14 +20,3 @@ benchmark = ["locust>=2.32.0", "psutil>=6.0.0"]
 
 [tool.uv]
 package = false
-
-# =====================================================================
-# 🔥 ADD THIS BLOCK BELOW TO FORCE UV TO CAPTURE CUDA BINARIES
-# =====================================================================
-[[tool.uv.index]]
-name = "pytorch-cuda"
-url = "https://download.pytorch.org/whl/cu121" # Pulls CUDA 12.1 compiled binaries
-explicit = true
-
-[tool.uv.sources]
-torch = { index = "pytorch-cuda", marker = "sys_platform != 'darwin'" }
