@@ -11,6 +11,8 @@ dependencies = [
     "gliner2-onnx==0.1.1",
     # NLTK WordNet: canonical keys for optional ner/data/enriched_product_type (GLiNER fast-path).
     "nltk>=3.6.6",
+    # 👇 ADD THIS: Provides the required CUDA binary mappings on Linux
+    "torch>=2.2.0; sys_platform != 'darwin'",
     # 👇 Fallback for your local Mac environment
     "onnxruntime>=1.25.1; sys_platform == 'darwin'",
     # 👇 Only installs on the Linux/Windows production GPU servers
