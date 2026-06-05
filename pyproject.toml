@@ -11,8 +11,8 @@ dependencies = [
     "gliner2-onnx==0.1.1",
     "nltk>=3.6.6",
     "numpy<2.0.0",
-    "onnxruntime>=1.20.1; sys_platform == 'darwin'",
-    "onnxruntime-gpu==1.18.0; sys_platform != 'darwin'",
+    "onnxruntime>=1.18.0; sys_platform == 'darwin'",
+    "onnxruntime-gpu==1.19.0; sys_platform != 'darwin'",
 ]
 
 [dependency-groups]
