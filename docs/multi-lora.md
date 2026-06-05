@@ -86,3 +86,15 @@ Main environment variables:
 - This setup is additive on `feature/multi-lora-server`; it does not modify ONNX `/tag` behavior.
 - Adapters are loaded from `synthetic_adapters/adapter_00..adapter_14`.
 - `inference_path` in responses is dynamic per worker (`sgmv` when Triton SGMV path is active, `swap` when worker falls back to adapter swap mode).
+
+## Separate Deployment Artifacts
+
+- Dedicated Helm chart: `helm/gliner-multi-lora`
+- Dedicated CI workflow: `.github/workflows/ci-multi-lora.yml`
+
+Helm quick start:
+
+```bash
+helm upgrade --install gliner-multi-lora ./helm/gliner-multi-lora \
+  -n ner --create-namespace
+```

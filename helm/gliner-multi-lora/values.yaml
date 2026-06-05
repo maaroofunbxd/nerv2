@@ -1,0 +1,79 @@
+# Default image for Multi-LoRA service.
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner-multi-lora
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+serviceAccount:
+  create: false
+  name: ""
+  annotations: {}
+  eks:
+    iamRoleArn: ""
+  gke:
+    gcpServiceAccount: ""
+
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: gliner-multi-lora.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+model:
+  id: fastino/gliner2-multi-v1
+
+adapter:
+  directory: /app/synthetic_adapters
+
+runtime:
+  numWorkers: "6"
+  maxPool: "40"
+  requestTimeoutSeconds: "0.39"
+  queueDepthLimit: "500"
+  batchWaitMs: "15"
+  baseLabels: "product,modifier"
+
+extraEnv: []
+
+resources:
+  limits:
+    nvidia.com/gpu: 1
+  requests:
+    cpu: "1"
+    memory: 4Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+probes:
+  startup:
+    periodSeconds: 10
+    failureThreshold: 90
+  readiness:
+    periodSeconds: 10
+    failureThreshold: 6
+  liveness:
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    failureThreshold: 3

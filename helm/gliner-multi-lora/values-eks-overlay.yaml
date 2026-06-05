@@ -1,0 +1,21 @@
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner-multi-lora
+  tag: latest
+
+serviceAccount:
+  create: true
+  name: gliner-multi-lora-sa
+  eks:
+    iamRoleArn: arn:aws:iam::012629307706:role/gliner-multi-lora-role
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: gliner-multi-lora.prod.ap-southeast-1.infra
+      paths:
+        - path: /
+          pathType: Prefix
+
+nodeSelector:
+  eks.amazonaws.com/capacityType: ON_DEMAND

@@ -1,0 +1,17 @@
+image:
+  repository: us.gcr.io/unbxdgcp/gliner-multi-lora
+  tag: latest
+
+serviceAccount:
+  create: true
+  name: gliner-multi-lora-sa
+  gke:
+    gcpServiceAccount: gliner-multi-lora@unbxdgcp.iam.gserviceaccount.com
+
+ingress:
+  enabled: true
+  hosts:
+    - host: gliner-multi-lora.pilot-rc-unbxd.infra
+      paths:
+        - path: /
+          pathType: Prefix

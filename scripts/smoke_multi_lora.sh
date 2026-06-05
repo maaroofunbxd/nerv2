@@ -5,6 +5,20 @@ BASE_URL="${BASE_URL:-http://localhost:8000}"
 TEXT="${TEXT:-mango ice cream}"
 THRESHOLD="${THRESHOLD:-0.5}"
 
+echo "== Waiting for /health =="
+for _ in $(seq 1 60); do
+  code=$(curl -s -o /tmp/gliner_multi_lora_health.json -w "%{http_code}" "${BASE_URL}/health" || true)
+  if [[ "${code}" == "200" ]]; then
+    jq . /tmp/gliner_multi_lora_health.json
+    break
+  fi
+  sleep 2
+done
+if [[ "${code:-}" != "200" ]]; then
+  echo "Service did not become healthy at ${BASE_URL}/health" >&2
+  exit 1
+fi
+
 echo "== Single adapter smoke =="
 curl -s -X POST "${BASE_URL}/ner" \
   -H "Content-Type: application/json" \

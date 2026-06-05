@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gliner-multi-lora
+description: GLiNER Multi-LoRA FastAPI service (POST /ner, GET /health)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
