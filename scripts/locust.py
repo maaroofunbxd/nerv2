@@ -1,3 +1,5 @@
+#uv sync --group benchmark
+#locust -f scripts/locust.py --host http://127.0.0.1:8080
 import random
 import urllib.parse
 from locust import HttpUser, between, task

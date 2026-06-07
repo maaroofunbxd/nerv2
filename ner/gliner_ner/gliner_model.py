@@ -32,7 +32,7 @@ def _onnx_providers() -> list[str]:
     """
     raw = os.environ.get("GLINER_ONNX_PROVIDERS", "").strip()
     if not raw:
-        return ["CPUExecutionProvider"]
+        return ["CUDAExecutionProvider","CPUExecutionProvider"]
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
@@ -196,6 +196,7 @@ class GLiNERNER:
         ]
         return entities, dict_original
 
+    # B. THE OLD SEQUENTIAL WAY (FOR COMPARISON)
     def predict(self, text: str, entity_labels: list, clean_text: bool = False) -> list:
         """Returns a list of (word, BIO-tag, score) tuples for a single query."""
         lookup = self._lookup_product_type(text)
@@ -206,6 +207,5 @@ class GLiNERNER:
         entities, dict_original = lookup
         return self._entities_to_bio_tuples(dict_original, entities)
 
-    def batch_predict(self, texts, entity_labels: list, clean_text: bool = False) -> list:
-        """Returns a list-of-lists of (word, BIO-tag, score) tuples."""
-        return [self.predict(text, entity_labels, clean_text) for text in texts]
+    def batch_predict(self, texts: list, entity_labels: list) -> list:
+        return [self.predict(text, entity_labels) for text in texts]
