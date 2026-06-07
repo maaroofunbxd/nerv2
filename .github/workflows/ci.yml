@@ -31,9 +31,6 @@ env:
   AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
   ECR_REPOSITORY:     gliner   # ← temporay name change
-  ECR_TAG_SUFFIX_GPU: -gpu
-  CONTAINER_NAME:     app-smoke-test
-  CONTAINER_NAME_GPU: app-smoke-test-gpu
   APP_PORT:           8080            # ← change
   S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
 
@@ -79,9 +76,52 @@ jobs:
             --set serviceAccount.create=true \
             --set serviceAccount.gke.gcpServiceAccount=gliner-wi@my-project.iam.gserviceaccount.com
 
-  build-test-push:
+  resolve-tags:
     runs-on: ubuntu-latest
+    outputs:
+      base_tag: ${{ steps.extract_tag.outputs.base_tag }}
+    steps:
+      - name: Extract base image tag
+        id: extract_tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag=$GITHUB_SHA
+
+          if [ -n "$GITHUB_HEAD_REF" ]; then
+            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
+            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
+          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
+            tag="latest"
+          fi
+
+          if [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+          fi
+
+          echo "base_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Resolved base tag → $tag"
+
+  build-test-push:
+    needs: resolve-tags
+    name: Build (${{ matrix.variant }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: cpu
+            dockerfile: Dockerfile
+            tag_suffix: ""
+            cache_scope: cpu
+          - variant: gpu
+            dockerfile: Dockerfile_gpu
+            tag_suffix: "-gpu"
+            cache_scope: gpu
+
     env:
+      BUILD_TAG: ${{ needs.resolve-tags.outputs.base_tag }}${{ matrix.tag_suffix }}
+      CONTAINER_NAME: app-smoke-test-${{ matrix.variant }}
       # --- Push when any flag below is true (see "Registry push policy" step) ---
       PUSH_ON_RELEASE: ${{ github.event_name == 'release' }}
       PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
@@ -95,11 +135,6 @@ jobs:
       id-token: write   # OIDC
       contents: read
       security-events: write  # for uploading Trivy SARIF results
-
-    outputs:
-      build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-      ecr_image: ${{ steps.image_refs.outputs.ecr }}
-      gcr_image: ${{ steps.image_refs.outputs.gcr }}
 
     steps:
       - name: Checkout
@@ -132,29 +167,6 @@ jobs:
           aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
 
-      # ── Resolve image tag ────────────────────────────────────────────────────
-      - name: Extract Tag
-        id: extract_tag
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}   # safe — no interpolation in shell
-        run: |
-          tag=$GITHUB_SHA
-
-          if [ -n "$GITHUB_HEAD_REF" ]; then
-            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
-            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
-          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
-            tag="latest"
-          fi
-
-          # Release tag wins over everything
-          if [ -n "$RELEASE_TAG" ]; then
-            tag="$RELEASE_TAG"
-          fi
-
-          echo "BUILD_TAG=$tag" >> $GITHUB_OUTPUT
-          echo "Resolved tag → $tag"
-
       # ── Login to ECR ─────────────────────────────────────────────────────────
       - name: Login to Amazon ECR
         id: login-ecr
@@ -181,16 +193,18 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           load: true      # loads into local daemon for smoke-testing below
           push: false
           tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}${{ matrix.tag_suffix }}
           labels: |
             git-commit=${{ github.sha }}
             build-date=${{ github.run_id }}
-          cache-from: type=gha,scope=cpu
-          cache-to:   type=gha,mode=max,scope=cpu
+            variant=${{ matrix.variant }}
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to:   type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
       # ── Smoke test ────────────────────────────────────────────────────────────
       - name: Start container
@@ -201,7 +215,7 @@ jobs:
             -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner:ro" \
             -e GLINER_NER_BASE_PATH=/models/gliner_ner \
             -e GLINER_DEPLOYMENT_ID=v0 \
-            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
+            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}"
 
       - name: Wait for container to be healthy
         run: |
@@ -269,20 +283,22 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-          cache-from: type=gha,scope=cpu
-          cache-to:   type=gha,mode=max,scope=cpu
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to:   type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
       - name: Push image to Amazon ECR (sha tag)
         if: steps.push_policy.outputs.enabled == 'true' && github.event_name != 'release'
         uses: docker/build-push-action@v6
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
-          cache-from: type=gha,scope=cpu
-          cache-to:   type=gha,mode=max,scope=cpu
+          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}${{ matrix.tag_suffix }}
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to:   type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
@@ -298,252 +314,8 @@ jobs:
       - name: Push image to Google Container Registry
         if: steps.auth-gcp.conclusion == 'success'
         env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
-          GCR_URL: ${{ env.GCR_URL }}
-          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          REPOSITORY: ${{ env.ECR_REPOSITORY }}
-        run: |
-          gcloud auth configure-docker -q
-          SRC="${ECR_REGISTRY}/${REPOSITORY}"
-          DST="${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}"
-          docker tag "$SRC:${TAG}" "$DST:${TAG}"
-          docker push "$DST:${TAG}"
-          if [ "${GITHUB_EVENT_NAME}" != "release" ]; then
-            docker tag "$SRC:${TAG}" "$DST:sha-${GITHUB_SHA}"
-            docker push "$DST:sha-${GITHUB_SHA}"
-          fi
-
-      - name: image refs
-        id: image_refs
-        if: always() && steps.extract_tag.outcome == 'success'
-        env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
-          GCR_URL: ${{ env.GCR_URL }}
-          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          REPOSITORY: ${{ env.ECR_REPOSITORY }}
-        run: |
-          echo "ecr=${ECR_REGISTRY}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          else
-            echo "gcr=" >> "$GITHUB_OUTPUT"
-          fi
-
-  # Same pipeline as build-test-push, but CUDA base image (Dockerfile_gpu) and -gpu tags.
-  build-test-push-gpu:
-    runs-on: ubuntu-latest
-    env:
-      PUSH_ON_RELEASE: ${{ github.event_name == 'release' }}
-      PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PUSH_ON_PULL_REQUEST: ${{ true }}
-      PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
-
-    permissions:
-      id-token: write
-      contents: read
-      security-events: write
-
-    outputs:
-      build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-      ecr_image: ${{ steps.image_refs.outputs.ecr }}
-      gcr_image: ${{ steps.image_refs.outputs.gcr }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Registry push policy (any PUSH_ON_* flag is true)
-        id: push_policy
-        run: |
-          for f in \
-            PUSH_ON_RELEASE \
-            PUSH_ON_PUSH_MAIN \
-            PUSH_ON_PULL_REQUEST \
-            PUSH_ON_WORKFLOW_DISPATCH
-          do
-            v="${!f:-}"
-            if [[ "$v" == "true" ]]; then
-              echo "enabled=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        id: aws
-        with:
-          aws-region:     ${{ env.AWS_DEFAULT_REGION }}
-          aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
-
-      - name: Extract Tag
-        id: extract_tag
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          TAG_SUFFIX: ${{ env.ECR_TAG_SUFFIX_GPU }}
-        run: |
-          tag=$GITHUB_SHA
-
-          if [ -n "$GITHUB_HEAD_REF" ]; then
-            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
-            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
-          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
-            tag="latest"
-          fi
-
-          if [ -n "$RELEASE_TAG" ]; then
-            tag="$RELEASE_TAG"
-          fi
-
-          tag="${tag}${TAG_SUFFIX}"
-
-          echo "BUILD_TAG=$tag" >> $GITHUB_OUTPUT
-          echo "Resolved tag → $tag"
-
-      - name: Login to Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Download GLiNER ONNX model
-        id: model
-        run: |
-          mkdir -p model-cache/v0
-          if [ "${{ steps.aws.outcome }}" = "success" ]; then
-            aws s3 sync "${{ env.S3_GLINER_PREFIX }}" "model-cache/v0/" --no-progress
-            echo "has_model=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "AWS credentials not configured — skipping S3 sync (smoke allows 503)." >&2
-            echo "has_model=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build Docker image (GPU)
-        id: build
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile_gpu
-          load: true
-          push: false
-          tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}${{ env.ECR_TAG_SUFFIX_GPU }}
-          labels: |
-            git-commit=${{ github.sha }}
-            build-date=${{ github.run_id }}
-            variant=gpu
-          cache-from: type=gha,scope=gpu
-          cache-to:   type=gha,mode=max,scope=gpu
-
-      - name: Start container
-        run: |
-          docker run -d \
-            --name "$CONTAINER_NAME_GPU" \
-            --publish "$APP_PORT:$APP_PORT" \
-            -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner:ro" \
-            -e GLINER_NER_BASE_PATH=/models/gliner_ner \
-            -e GLINER_DEPLOYMENT_ID=v0 \
-            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
-
-      - name: Wait for container to be healthy
-        run: |
-          echo "Waiting for container to stabilise..."
-          for i in $(seq 1 15); do
-            STATUS=$(docker inspect --format='{{.State.Status}}' "$CONTAINER_NAME_GPU" 2>/dev/null || echo "missing")
-            echo "  attempt $i — status: $STATUS"
-
-            if [ "$STATUS" == "exited" ] || [ "$STATUS" == "dead" ]; then
-              echo "❌ Container stopped unexpectedly. Logs:"
-              docker logs "$CONTAINER_NAME_GPU"
-              exit 1
-            fi
-
-            if [ "$STATUS" == "running" ]; then
-              echo "✅ Container is running."
-              exit 0
-            fi
-
-            sleep 2
-          done
-
-          echo "❌ Container never reached 'running'. Logs:"
-          docker logs "$CONTAINER_NAME_GPU"
-          exit 1
-
-      - name: Wait for /tag
-        run: |
-          for i in $(seq 1 45); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
-            if [ "$code" = "200" ] || [ "$code" = "503" ]; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Container did not respond"; docker logs "$CONTAINER_NAME_GPU"; exit 1
-
-      - name: Smoke test HTTP /tag
-        env:
-          EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
-        run: bash scripts/ci_smoke_http.sh
-
-      - name: Install tmate (False by default)
-        uses: mxschmitt/action-tmate@v3
-        if: ${{ failure() && true }}
-        timeout-minutes: 30
-
-      - name: Container logs on failure
-        if: failure()
-        run: docker logs "$CONTAINER_NAME_GPU" 2>&1 || true
-
-      - name: Tear down test container
-        if: always()
-        run: |
-          docker stop  "$CONTAINER_NAME_GPU" 2>/dev/null || true
-          docker rm -f "$CONTAINER_NAME_GPU" 2>/dev/null || true
-
-      - name: Push image to Amazon ECR (build tag)
-        if: steps.push_policy.outputs.enabled == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile_gpu
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-          cache-from: type=gha,scope=gpu
-          cache-to:   type=gha,mode=max,scope=gpu
-
-      - name: Push image to Amazon ECR (sha tag)
-        if: steps.push_policy.outputs.enabled == 'true' && github.event_name != 'release'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile_gpu
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}${{ env.ECR_TAG_SUFFIX_GPU }}
-          cache-from: type=gha,scope=gpu
-          cache-to:   type=gha,mode=max,scope=gpu
-
-      - name: Authenticate to Google Cloud (GCR)
-        id: auth-gcp
-        if: steps.push_policy.outputs.enabled == 'true'
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ env.GCR_SERVICE_KEY }}
-
-      - name: Set up gcloud
-        if: steps.auth-gcp.conclusion == 'success'
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Push image to Google Container Registry
-        if: steps.auth-gcp.conclusion == 'success'
-        env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          TAG_SUFFIX: ${{ env.ECR_TAG_SUFFIX_GPU }}
+          TAG: ${{ env.BUILD_TAG }}
+          TAG_SUFFIX: ${{ matrix.tag_suffix }}
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
@@ -559,27 +331,10 @@ jobs:
             docker push "$DST:sha-${GITHUB_SHA}${TAG_SUFFIX}"
           fi
 
-      - name: image refs
-        id: image_refs
-        if: always() && steps.extract_tag.outcome == 'success'
-        env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
-          GCR_URL: ${{ env.GCR_URL }}
-          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          REPOSITORY: ${{ env.ECR_REPOSITORY }}
-        run: |
-          echo "ecr=${ECR_REGISTRY}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          else
-            echo "gcr=" >> "$GITHUB_OUTPUT"
-          fi
-
   # Single place for the run summary (includes parallel jobs).
   ci-results:
     name: CI results
-    needs: [helm-validate, build-test-push, build-test-push-gpu]
+    needs: [helm-validate, resolve-tags, build-test-push]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -589,22 +344,31 @@ jobs:
         env:
           HELM: ${{ needs.helm-validate.result }}
           BUILD: ${{ needs.build-test-push.result }}
-          BUILD_GPU: ${{ needs.build-test-push-gpu.result }}
-          TAG: ${{ needs.build-test-push.outputs.build_tag }}
-          TAG_GPU: ${{ needs.build-test-push-gpu.outputs.build_tag }}
-          ECR_REF: ${{ needs.build-test-push.outputs.ecr_image }}
-          ECR_REF_GPU: ${{ needs.build-test-push-gpu.outputs.ecr_image }}
-          GCR_REF: ${{ needs.build-test-push.outputs.gcr_image }}
-          GCR_REF_GPU: ${{ needs.build-test-push-gpu.outputs.gcr_image }}
+          BASE_TAG: ${{ needs.resolve-tags.outputs.base_tag }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
+          GCR_URL: ${{ env.GCR_URL }}
         run: |
+          TAG="${BASE_TAG}"
+          TAG_GPU="${BASE_TAG}-gpu"
+          ECR_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}"
+          ECR_REF_GPU="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG_GPU}"
+          if [ -n "${GCP_PROJECT_ID}" ]; then
+            GCR_REF="${GCR_URL}/${GCP_PROJECT_ID}/${ECR_REPOSITORY}:${TAG}"
+            GCR_REF_GPU="${GCR_URL}/${GCP_PROJECT_ID}/${ECR_REPOSITORY}:${TAG_GPU}"
+          else
+            GCR_REF=""
+            GCR_REF_GPU=""
+          fi
+
           {
             echo "### CI Results"
             echo ""
             echo "| Check | Result |"
             echo "| --- | --- |"
             echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
-            echo "| Build, smoke, publish (CPU) | ${BUILD} |"
-            echo "| Build, smoke, publish (GPU) | ${BUILD_GPU} |"
+            echo "| Build, smoke, publish (cpu + gpu) | ${BUILD} |"
             echo ""
             echo "| Delivery | Value |"
             echo "| --- | --- |"
