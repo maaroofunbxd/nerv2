@@ -17,7 +17,7 @@ ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:${PATH}"
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen
+RUN uv sync --frozen --group notebook
 
 COPY ner ./ner
 COPY server.py ./
@@ -31,7 +31,7 @@ RUN mkdir -p /models/gliner_ner/v0
 ENV GLINER_NER_BASE_PATH=/models/gliner_ner
 ENV GLINER_DEPLOYMENT_ID=v0
 ENV PORT=8080
-EXPOSE 8080
+EXPOSE 8080 8888
 
 # Mount ONNX weights to GLINER_NER_BASE_PATH/<GLINER_DEPLOYMENT_ID>/ (e.g. v0/config.json)
 CMD ["gunicorn", "server:app", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8080", "--workers", "1", "--timeout", "120"]
