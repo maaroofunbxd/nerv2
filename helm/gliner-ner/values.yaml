@@ -46,7 +46,7 @@ model:
     # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
     extraEnv: []
 
-# Passed through to the app container (Flask / GLiNER).
+# Passed through to the app container (FastAPI / GLiNER).
 extraEnv: []
 # Example:
 # extraEnv:
