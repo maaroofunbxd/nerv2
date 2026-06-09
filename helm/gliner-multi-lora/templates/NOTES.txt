@@ -1,14 +1,12 @@
 Thank you for installing {{ .Chart.Name }}.
 
-The app exposes POST /ner and GET /health (container port 8000, Service port {{ .Values.service.port }}).
+The app exposes GET /tag, POST /ner, and GET /health (container port 8000, Service port {{ .Values.service.port }}).
 
 Quick checks:
 
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "gliner-multi-lora.fullname" . }} 8000:{{ .Values.service.port }}
   curl -sS "http://127.0.0.1:8000/health"
-  curl -sS -X POST "http://127.0.0.1:8000/ner" \
-    -H "Content-Type: application/json" \
-    -d '{"text":"mango ice cream","adapter_id":"adapter_01","threshold":0.5}'
+  curl -sS "http://127.0.0.1:8000/tag?q=mango%20ice%20cream&adapter=adapter_01&threshold=0.5"
 
 EKS: set serviceAccount.create=true and serviceAccount.eks.iamRoleArn (IRSA).
 GKE: set serviceAccount.gke.gcpServiceAccount for Workload Identity (GCR / GCP APIs).

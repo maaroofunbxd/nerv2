@@ -5,22 +5,10 @@ import time
 
 from gliner2_onnx import GLiNER2ONNXRuntime, Entity
 
-from ner.utils.text_processing import lemmatize_text_wordnet
+from ner.enriched_product_type import load_enriched_product_type_map, lookup_original
 
 # Same as entity-extraction ner/gliner_ner/gliner_product_type_checks.DEFAULT_ENTITY_LABELS
 DEFAULT_ENTITY_LABELS = ("product_type", "modifier")
-
-_DEFAULT_ENRICHED_REL = os.path.join(
-    os.path.dirname(os.path.realpath(__file__)),
-    "..",
-    "dict_extractor",
-    "lookUpDictionaries",
-    "enriched_product_type",
-)
-
-
-def _enriched_product_type_path() -> str:
-    return os.environ.get("ENRICHED_PRODUCT_TYPE_PATH", _DEFAULT_ENRICHED_REL)
 
 
 def _onnx_providers() -> list[str]:
@@ -51,26 +39,6 @@ def _log_onnx_provider_config(requested: list[str]) -> None:
         )
 
 
-def _load_enriched_product_type_map(path: str) -> dict:
-    """
-    Map canonical key -> first original line from the file.
-    Canonical key is lemmatize_text_wordnet(entry).replace(" ", "").
-    """
-    if not os.path.isfile(path):
-        logging.warning("enriched_product_type lookup file not found at %s", path)
-        return {}
-    out = {}
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            entry = line.strip()
-            if not entry:
-                continue
-            key = lemmatize_text_wordnet(entry).replace(" ", "")
-            if key not in out:
-                out[key] = entry
-    return out
-
-
 class GLiNERNER:
     """
     Thin wrapper around GLiNER2ONNXRuntime (entity-extraction ner/gliner_ner/gliner_model.py).
@@ -88,7 +56,7 @@ class GLiNERNER:
                 "GLiNER model directory is missing or empty: %s — first /tag request will fail until weights are present.",
                 model_dir,
             )
-        self._product_type_canonical_to_original = _load_enriched_product_type_map(_enriched_product_type_path())
+        self._product_type_canonical_to_original = load_enriched_product_type_map()
         logging.info(
             "Loaded %d distinct canonical enriched_product_type keys",
             len(self._product_type_canonical_to_original),
@@ -173,10 +141,7 @@ class GLiNERNER:
         return result
 
     def _lookup_product_type(self, text: str):
-        if not text:
-            return None
-        key = lemmatize_text_wordnet(text).replace(" ", "")
-        dict_original = self._product_type_canonical_to_original.get(key)
+        dict_original = lookup_original(text, self._product_type_canonical_to_original)
         if dict_original is None:
             return None
 

@@ -1236,6 +1236,11 @@ benchmark = [
 notebook = [
     { name = "jupyter" },
 ]
+stub = [
+    { name = "fastapi" },
+    { name = "nltk" },
+    { name = "uvicorn", extra = ["standard"] },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1254,6 +1259,11 @@ benchmark = [
     { name = "psutil", specifier = ">=6.0.0" },
 ]
 notebook = [{ name = "jupyter", specifier = ">=1.1.0" }]
+stub = [
+    { name = "fastapi", specifier = ">=0.115.0" },
+    { name = "nltk", specifier = ">=3.6.6" },
+    { name = "uvicorn", extras = ["standard"], specifier = ">=0.32.0" },
+]
 
 [[package]]
 name = "nest-asyncio2"

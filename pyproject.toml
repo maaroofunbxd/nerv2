@@ -18,6 +18,12 @@ dependencies = [
 [dependency-groups]
 benchmark = ["locust>=2.32.0", "psutil>=6.0.0"]
 notebook = ["jupyter>=1.1.0"]
+# CPU stub multi-LoRA dev image (no ONNX / PyTorch / GPU wheels).
+stub = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "nltk>=3.6.6",
+]
 
 [tool.uv]
 package = false

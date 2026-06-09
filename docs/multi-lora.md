@@ -1,11 +1,34 @@
 # Multi-LoRA FastAPI Service
 
-This repo now has two separate runtimes:
+This repo has **two separate deployments**:
 
-- Existing ONNX Flask service (`GET /tag`) from `server.py`
-- New GPU Multi-LoRA FastAPI service (`POST /ner`) from `gliner_multi_lora_server.py`
+| Image | Entrypoint | Use case |
+| --- | --- | --- |
+| `Dockerfile` / `Dockerfile_gpu` | `server.py` | Single ONNX model, `GET /tag` |
+| `Dockerfile.multi-lora` | `gliner_multi_lora_server.py` | GPU multi-LoRA with batching/queuing |
 
-## Build and Run (Docker)
+`server.py` is still used for the ONNX path (CPU/GPU ONNX images and `helm/gliner-ner`).
+The multi-LoRA service is a separate image/chart and does not replace `server.py` unless you
+migrate traffic to `helm/gliner-multi-lora`.
+
+## Two images
+
+| Dockerfile | Backend | Use |
+| --- | --- | --- |
+| `Dockerfile.multi-lora-dev` | `stub_multi_lora_server.py` (CPU stub) | Fast local/CI smoke — HTTP, adapters, enriched lookup |
+| `Dockerfile.multi-lora` | `gliner_multi_lora_server.py` (GPU) | Production GPU inference with batching |
+
+Shared HTTP/tag logic lives in `ner/multi_lora/` (`app.py`, `routes.py`, `tag_pipeline.py`). Each image uses a thin entrypoint — no `BACKEND=stub|gpu` switch.
+
+### Stub dev image (local / CI)
+
+```bash
+docker build -f Dockerfile.multi-lora-dev -t gliner-multi-lora-dev:local .
+docker run --rm -p 8000:8000 gliner-multi-lora-dev:local
+BASE_URL=http://localhost:8000 bash scripts/smoke_multi_lora.sh
+```
+
+### GPU production image
 
 Build the dedicated GPU image:
 
@@ -24,8 +47,50 @@ docker run --gpus all --rm -p 8000:8000 \
 
 ## Endpoints
 
-- `POST /ner`
+- `GET /tag` — production tagging API (same shape as ONNX `server.py`, plus `adapter` + `threshold`)
+- `GET /v1.0/sites/{site_id}/tag` — compatibility alias (`site_id` → `adapter`)
+- `POST /ner` — raw multi-LoRA JSON API (internal/debug)
 - `GET /health`
+
+### `GET /tag` (production)
+
+| Query param | Meaning |
+| --- | --- |
+| `q` | Query text |
+| `adapter` | LoRA adapter id (folder name under `GLINER_MULTI_LORA_ADAPTER_DIR`, usually the site id) |
+| `threshold` | Confidence threshold (default `0.5`) |
+
+```bash
+curl "http://localhost:8000/tag?q=mango%20ice%20cream&adapter=adapter_01&threshold=0.5"
+```
+
+Production example:
+
+```bash
+curl "http://localhost/tag?q=something&adapter=ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216&threshold=0.5"
+```
+
+This matches the ONNX `GET /tag?q=…` pattern and only adds `adapter` (required) and optional `threshold`.
+
+Response shape matches the ONNX `/tag` service:
+
+```json
+{
+  "data": {
+    "query": "mango ice cream",
+    "stemmedQuery": "mango ice cream",
+    "tags": [{"phrase": "mango", "label": "PRODUCT", "conf": 0.91}]
+  },
+  "diagnostics": {
+    "executionTime": 42,
+    "adapter_id": "adapter_01",
+    "worker_id": 0,
+    "inference_path": "sgmv"
+  }
+}
+```
+
+### Raw `/ner` API
 
 `POST /ner` request body:
 
@@ -86,8 +151,11 @@ Main environment variables:
 
 ## Notes
 
-- This setup is additive on `feature/multi-lora-server`; it does not modify ONNX `/tag` behavior.
-- Adapters are loaded from `synthetic_adapters/adapter_00..adapter_14`.
+- The ONNX `GET /tag` service (`server.py`) remains for the `gliner` / `gliner-ner` deployment.
+- **Local dev:** adapters ship in `synthetic_adapters/` (baked into the image for smoke tests).
+- **Production:** mount a PVC (or synced volume) at `GLINER_MULTI_LORA_ADAPTER_DIR` with one folder
+  per site/adapter, e.g. `.../ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216/final/`.
+  Enable `adapter.persistence` in `helm/gliner-multi-lora` when the PVC is ready.
 - `inference_path` in responses is dynamic per worker (`sgmv` when Triton SGMV path is active, `swap` when worker falls back to adapter swap mode).
 
 ## Separate Deployment Artifacts

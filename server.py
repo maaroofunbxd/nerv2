@@ -26,7 +26,7 @@ from fastapi.responses import JSONResponse
 from gliner2_onnx.exceptions import ConfigurationError, ModelNotFoundError
 
 from ner.gliner_ner.gliner_model import DEFAULT_ENTITY_LABELS, GLiNERNER
-from ner.utils.text_processing import clean_text_minimal
+from ner import tag_pipeline
 from ner.utils.understandings import get_understandings
 
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"))
@@ -51,26 +51,7 @@ def _entity_labels() -> list[str]:
     return [x.strip().lower() for x in raw.split(",") if x.strip()]
 
 
-def _ensure_nltk() -> None:
-    import nltk
-
-    checks = [
-        ("punkt", lambda: nltk.data.find("tokenizers/punkt")),
-        ("punkt_tab", lambda: nltk.data.find("tokenizers/punkt_tab")),
-        ("wordnet", lambda: nltk.data.find("corpora/wordnet")),
-        ("omw-1.4", lambda: nltk.data.find("corpora/omw-1.4")),
-    ]
-    for name, finder in checks:
-        try:
-            finder()
-        except LookupError:
-            try:
-                nltk.download(name, quiet=True)
-            except Exception as e:
-                logger.warning("NLTK resource %s may be missing: %s", name, e)
-
-
-_ensure_nltk()
+tag_pipeline.ensure_nltk()
 NER = GLiNERNER(_model_dir())
 _ENTITY_LABELS = _entity_labels()
 
@@ -88,8 +69,7 @@ if os.environ.get("GLINER_PRELOAD_MODEL", "true").lower() in ("1", "true", "yes"
 def tag_query(q: str = Query(default="")):
     start = datetime.datetime.now()
 
-    default_vertical = os.environ.get("GLINER_DEFAULT_VERTICAL", "apparel")
-    clean_q = clean_text_minimal(q) or default_vertical
+    clean_q = tag_pipeline.stem_query(q)
 
     try:
         tagged_tuples = NER.predict(clean_q, entity_labels=_ENTITY_LABELS, clean_text=False)
@@ -97,14 +77,12 @@ def tag_query(q: str = Query(default="")):
         logger.warning("GLiNER model unavailable: %s", e)
         return JSONResponse({"error": str(e)}, status_code=503)
 
-    understandings = get_understandings(tagged_tuples)
     elapsed_ms = int((datetime.datetime.now() - start).total_seconds() * 1000)
-
     return {
         "data": {
             "query": q,
             "stemmedQuery": clean_q,
-            "tags": understandings,
+            "tags": get_understandings(tagged_tuples),
         },
         "diagnostics": {"executionTime": elapsed_ms},
     }

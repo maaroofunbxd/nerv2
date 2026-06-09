@@ -39,7 +39,7 @@ spec:
             - name: GLINER_MULTI_LORA_MODEL_ID
               value: {{ .Values.model.id | quote }}
             - name: GLINER_MULTI_LORA_ADAPTER_DIR
-              value: {{ .Values.adapter.directory | quote }}
+              value: {{ if .Values.adapter.persistence.enabled }}{{ .Values.adapter.persistence.mountPath | quote }}{{ else }}{{ .Values.adapter.directory | quote }}{{ end }}
             - name: GLINER_MULTI_LORA_NUM_WORKERS
               value: {{ .Values.runtime.numWorkers | quote }}
             - name: GLINER_MULTI_LORA_MAX_POOL
@@ -96,9 +96,19 @@ spec:
           volumeMounts:
             - name: hf-cache
               mountPath: {{ .Values.huggingface.cacheDir | quote }}
+            {{- if .Values.adapter.persistence.enabled }}
+            - name: adapter-store
+              mountPath: {{ .Values.adapter.persistence.mountPath | quote }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: hf-cache
           emptyDir: {}
+        {{- if .Values.adapter.persistence.enabled }}
+        - name: adapter-store
+          persistentVolumeClaim:
+            claimName: {{ required "adapter.persistence.existingClaim is required when adapter.persistence.enabled" .Values.adapter.persistence.existingClaim }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

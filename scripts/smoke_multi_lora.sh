@@ -19,7 +19,7 @@ if [[ "${code:-}" != "200" ]]; then
   exit 1
 fi
 
-echo "== Single adapter smoke =="
+echo "== Single adapter smoke (/ner) =="
 curl -s -X POST "${BASE_URL}/ner" \
   -H "Content-Type: application/json" \
   -d "{
@@ -27,6 +27,12 @@ curl -s -X POST "${BASE_URL}/ner" \
     \"adapter_id\": \"adapter_01\",
     \"threshold\": ${THRESHOLD}
   }" | jq .
+
+echo
+echo "== GET /tag smoke =="
+ADAPTER="${ADAPTER:-adapter_01}"
+ENCODED_TEXT="$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "${TEXT}")"
+curl -s "${BASE_URL}/tag?q=${ENCODED_TEXT}&adapter=${ADAPTER}&threshold=${THRESHOLD}" | jq .
 
 echo
 echo "== Multi-adapter fanout smoke (adapter_00..adapter_14) =="

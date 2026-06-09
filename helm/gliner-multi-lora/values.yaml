@@ -43,7 +43,13 @@ model:
   id: fastino/gliner2-multi-v1
 
 adapter:
+  # LoRA weights: one subfolder per site/adapter id, each with a `final/` directory.
+  # Local/smoke images bake in /app/synthetic_adapters; production should use a PVC mount.
   directory: /app/synthetic_adapters
+  persistence:
+    enabled: false
+    existingClaim: ""
+    mountPath: /data/adapters
 
 runtime:
   numWorkers: "6"

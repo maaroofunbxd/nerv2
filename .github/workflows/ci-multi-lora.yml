@@ -53,6 +53,51 @@ jobs:
           helm template ci helm/gliner-multi-lora --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/gliner-multi-lora
           helm template ci helm/gliner-multi-lora --set serviceAccount.gke.gcpServiceAccount=gliner-multi-lora@my-project.iam.gserviceaccount.com
 
+  smoke-stub-multi-lora:
+    name: Smoke (stub / CPU dev image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Static sanity checks
+        run: |
+          python3 -m py_compile \
+            stub_multi_lora_server.py \
+            gliner_multi_lora_server.py \
+            ner/tag_pipeline.py \
+            ner/enriched_product_type.py \
+            ner/multi_lora/app.py \
+            ner/multi_lora/routes.py \
+            ner/multi_lora/gpu_backend.py \
+            ner/multi_lora/stub_backend.py
+          bash -n scripts/smoke_multi_lora.sh
+
+      - name: Build dev image (stub backend)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.multi-lora-dev
+          load: true
+          tags: gliner-multi-lora-dev:ci
+          cache-from: type=gha,scope=multi-lora-dev
+          cache-to: type=gha,mode=max,scope=multi-lora-dev
+
+      - name: Start container
+        run: |
+          docker run -d --name multi-lora-dev --publish 18000:8000 gliner-multi-lora-dev:ci
+
+      - name: Smoke test HTTP /tag
+        run: BASE_URL=http://127.0.0.1:18000 bash scripts/smoke_multi_lora.sh
+
+      - name: Tear down test container
+        if: always()
+        run: |
+          docker stop multi-lora-dev 2>/dev/null || true
+          docker rm -f multi-lora-dev 2>/dev/null || true
+
   build-test-push-multi-lora:
     runs-on: ubuntu-latest
     env:
@@ -126,7 +171,7 @@ jobs:
 
       - name: Static sanity checks
         run: |
-          python3 -m py_compile gliner_multi_lora_server.py
+          python3 -m py_compile gliner_multi_lora_server.py ner/multi_lora/gpu_backend.py ner/multi_lora/gpu_pool.py
           bash -n scripts/smoke_multi_lora.sh
 
       - name: Build Docker image
@@ -180,7 +225,7 @@ jobs:
 
   ci-results-multi-lora:
     name: CI results (multi-lora)
-    needs: [helm-validate-multi-lora, build-test-push-multi-lora]
+    needs: [helm-validate-multi-lora, smoke-stub-multi-lora, build-test-push-multi-lora]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -189,6 +234,7 @@ jobs:
       - name: CI Results
         env:
           HELM: ${{ needs.helm-validate-multi-lora.result }}
+          SMOKE: ${{ needs.smoke-stub-multi-lora.result }}
           BUILD: ${{ needs.build-test-push-multi-lora.result }}
           TAG: ${{ needs.build-test-push-multi-lora.outputs.build_tag }}
           ECR_REF: ${{ needs.build-test-push-multi-lora.outputs.ecr_image }}
@@ -199,7 +245,8 @@ jobs:
             echo "| Check | Result |"
             echo "| --- | --- |"
             echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
-            echo "| Build and publish | ${BUILD} |"
+            echo "| Stub dev image smoke (\`GET /tag\`) | ${SMOKE} |"
+            echo "| GPU image build and publish | ${BUILD} |"
             echo ""
             echo "| Delivery | Value |"
             echo "| --- | --- |"
