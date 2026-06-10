@@ -182,16 +182,22 @@ jobs:
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Free disk space on runner
+        run: |
+          echo "Disk before cleanup:" && df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          docker builder prune -af || true
+          echo "Disk after cleanup:" && df -h
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker image
+      - name: Build GPU image (push when registry policy enabled)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.multi-lora
-          load: false
-          push: false
+          push: ${{ steps.push_policy.outputs.enabled == 'true' }}
           tags: |
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
@@ -199,29 +205,7 @@ jobs:
             git-commit=${{ github.sha }}
             build-date=${{ github.run_id }}
           cache-from: type=gha,scope=multi-lora-gpu
-          cache-to: type=gha,mode=max,scope=multi-lora-gpu
-
-      - name: Push image to Amazon ECR (build tag)
-        if: steps.push_policy.outputs.enabled == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile.multi-lora
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
-          cache-from: type=gha,scope=multi-lora-gpu
-          cache-to: type=gha,mode=max,scope=multi-lora-gpu
-
-      - name: Push image to Amazon ECR (sha tag)
-        if: steps.push_policy.outputs.enabled == 'true' && github.event_name != 'release'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: Dockerfile.multi-lora
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
-          cache-from: type=gha,scope=multi-lora-gpu
-          cache-to: type=gha,mode=max,scope=multi-lora-gpu
+          cache-to: type=gha,mode=min,scope=multi-lora-gpu
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
