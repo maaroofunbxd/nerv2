@@ -166,3 +166,45 @@ Helm quick start:
 helm upgrade --install gliner-ner ./helm/gliner-ner \
   -n ner --create-namespace
 ```
+
+## Benchmarking (GPU pool)
+
+The benchmark client is **HTTP-only** — no GPU or PyTorch needed on the machine running the script.
+
+### Where to run from
+
+| From | Works? | Notes |
+| --- | --- | --- |
+| **Sleep/debug pod** in the same cluster | Recommended | Point at the Service DNS, e.g. `http://gliner-ner.ner.svc.cluster.local` — isolated load, no contention on the GPU pod |
+| **Inside the gliner pod** (`kubectl exec`) | Yes | `http://127.0.0.1:8000` — simple smoke, but client CPU/network shares the pod |
+| **Local laptop** via `kubectl port-forward` | Yes | Good for dev: `kubectl port-forward svc/gliner-ner 8000:80` |
+
+Use a sleep pod for sustained load tests; use `kubectl exec` only for quick checks.
+
+### Script
+
+```bash
+# Multi-adapter fanout (batching + routing)
+python scripts/benchmark_gpu_pool.py \
+  --base-url http://gliner-ner.ner.svc.cluster.local \
+  --adapter-range 0-14 \
+  --requests 500 \
+  --concurrency 32 \
+  --json-out /tmp/bench.json
+
+# GET /tag path
+python scripts/benchmark_gpu_pool.py \
+  --endpoint tag \
+  --adapter adapter_01 \
+  --requests 200
+
+# Optional: sample GPU on the **client** host (co-locate client on GPU node for util)
+python scripts/benchmark_gpu_pool.py \
+  --base-url http://127.0.0.1:8000 \
+  --monitor-resources \
+  --requests 100
+```
+
+The report includes wall-clock and server-reported `latency_ms`, breakdowns by `adapter_id` / `inference_path` / `worker_id`, and `/health` snapshots (VRAM, queue depth, `inference_paths`) before and after the run.
+
+For lighter HTTP load without adapter fanout details, `scripts/benchmark_tag.py` still works if you add `?adapter=` (or use `benchmark_gpu_pool.py --endpoint tag`).

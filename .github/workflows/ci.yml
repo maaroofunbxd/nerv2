@@ -85,7 +85,8 @@ jobs:
             ner/multi_lora/routes.py \
             ner/multi_lora/gpu_backend.py \
             ner/multi_lora/stub_backend.py \
-            ner/multi_lora/gpu_pool.py
+            ner/multi_lora/gpu_pool.py \
+            scripts/benchmark_gpu_pool.py
           bash -n scripts/smoke_multi_lora.sh
 
       - name: Build dev image
