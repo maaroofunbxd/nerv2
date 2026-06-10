@@ -21,8 +21,8 @@ Shared HTTP/tag logic lives in `ner/multi_lora/` (`app.py`, `routes.py`, `tag_pi
 ### Stub dev image (local / CI)
 
 ```bash
-docker build -f Dockerfile.multi-lora-dev -t gliner-multi-lora-dev:local .
-docker run --rm -p 8000:8000 gliner-multi-lora-dev:local
+docker build -f Dockerfile.multi-lora-dev -t gliner-dev:local .
+docker run --rm -p 8000:8000 gliner-dev:local
 BASE_URL=http://localhost:8000 bash scripts/smoke_multi_lora.sh
 ```
 
@@ -31,7 +31,7 @@ BASE_URL=http://localhost:8000 bash scripts/smoke_multi_lora.sh
 Build the dedicated GPU image:
 
 ```bash
-docker build -f Dockerfile.multi-lora -t gliner-multi-lora:local .
+docker build -f Dockerfile.multi-lora -t gliner:local .
 ```
 
 Run it on port `8000`:
@@ -40,7 +40,7 @@ Run it on port `8000`:
 docker run --gpus all --rm -p 8000:8000 \
   -e GLINER_MULTI_LORA_NUM_WORKERS=6 \
   -e GLINER_MULTI_LORA_ADAPTER_DIR=/app/synthetic_adapters \
-  gliner-multi-lora:local
+  gliner:local
 ```
 
 ## Endpoints

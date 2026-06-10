@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       push_container_registries:
-        description: After build, push Multi-LoRA image to ECR/GCR.
+        description: After build, push GLiNER image to ECR/GCR.
         type: boolean
         default: false
 
@@ -29,7 +29,7 @@ env:
   ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
   AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-  ECR_REPOSITORY: gliner-multi-lora
+  ECR_REPOSITORY: gliner
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
   GCR_SERVICE_KEY: ${{ vars.GCR_SERVICE_KEY || secrets.GCR_SERVICE_KEY }}
   GCR_URL: ${{ secrets.GCR_URL || vars.GCR_URL || 'gcr.io' }}
@@ -58,9 +58,9 @@ jobs:
         run: |
           helm template ci helm/gliner-ner --set serviceAccount.create=true
           helm template ci helm/gliner-ner \
-            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/gliner-multi-lora
+            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/s3-sync-role
           helm template ci helm/gliner-ner \
-            --set serviceAccount.gke.gcpServiceAccount=gliner-multi-lora@my-project.iam.gserviceaccount.com
+            --set serviceAccount.gke.gcpServiceAccount=gliner@my-project.iam.gserviceaccount.com
           helm template ci helm/gliner-ner \
             --set adapter.persistence.enabled=true \
             --set adapter.persistence.existingClaim=gliner-adapters
@@ -95,13 +95,13 @@ jobs:
           context: .
           file: Dockerfile.multi-lora-dev
           load: true
-          tags: gliner-multi-lora-dev:ci
-          cache-from: type=gha,scope=multi-lora-dev
-          cache-to: type=gha,mode=max,scope=multi-lora-dev
+          tags: gliner-dev:ci
+          cache-from: type=gha,scope=gliner-dev
+          cache-to: type=gha,mode=max,scope=gliner-dev
 
       - name: Start container
         run: |
-          docker run -d --name multi-lora-dev --publish 18000:8000 gliner-multi-lora-dev:ci
+          docker run -d --name gliner-dev --publish 18000:8000 gliner-dev:ci
 
       - name: Smoke test HTTP /tag
         run: BASE_URL=http://127.0.0.1:18000 bash scripts/smoke_multi_lora.sh
@@ -109,8 +109,8 @@ jobs:
       - name: Tear down test container
         if: always()
         run: |
-          docker stop multi-lora-dev 2>/dev/null || true
-          docker rm -f multi-lora-dev 2>/dev/null || true
+          docker stop gliner-dev 2>/dev/null || true
+          docker rm -f gliner-dev 2>/dev/null || true
 
   resolve-tags:
     runs-on: ubuntu-latest
@@ -204,8 +204,8 @@ jobs:
           labels: |
             git-commit=${{ github.sha }}
             build-date=${{ github.run_id }}
-          cache-from: type=gha,scope=multi-lora-gpu
-          cache-to: type=gha,mode=min,scope=multi-lora-gpu
+          cache-from: type=gha,scope=gliner-gpu
+          cache-to: type=gha,mode=min,scope=gliner-gpu
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
