@@ -1,19 +1,17 @@
 Thank you for installing {{ .Chart.Name }}.
 
-The app exposes GET /tag (container port 8080, Service port {{ .Values.service.port }}).
+The app exposes GET /tag, POST /ner, and GET /health (container port 8000, Service port {{ .Values.service.port }}).
 
-Quick check:
+Quick checks:
 
-  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "gliner-ner.fullname" . }} 8080:{{ .Values.service.port }}
-  curl -sS "http://127.0.0.1:8080/tag?q=test"
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "gliner-ner.fullname" . }} 8000:{{ .Values.service.port }}
+  curl -sS "http://127.0.0.1:8000/health"
+  curl -sS "http://127.0.0.1:8000/tag?q=mango%20ice%20cream&adapter=adapter_01&threshold=0.5"
 
-With model.initSync enabled, each pod syncs:
-
-  {{ .Values.model.initSync.s3Uri }} → /models/gliner_ner/{{ .Values.model.deploymentId }}/
+Base model: {{ .Values.model.id }} (downloaded to {{ .Values.huggingface.cacheDir }} on first start).
+Adapters: {{ if .Values.adapter.persistence.enabled }}{{ .Values.adapter.persistence.mountPath }} (PVC {{ .Values.adapter.persistence.existingClaim }}){{ else }}{{ .Values.adapter.directory }} (baked into image){{ end }}.
 
 EKS: set serviceAccount.create=true and serviceAccount.eks.iamRoleArn (IRSA).
 GKE: set serviceAccount.gke.gcpServiceAccount for Workload Identity (GCR / GCP APIs).
-  For S3 from GKE init, add AWS credentials via Secret → model.initSync.extraEnv.
 
-Ensure the pod identity can read that S3 prefix (IRSA / node role / keys).
-Image pulls: use imagePullSecrets for private registries (e.g. ECR, GCR).
+Ensure image pulls are configured with imagePullSecrets for private registries (e.g. ECR, GCR).

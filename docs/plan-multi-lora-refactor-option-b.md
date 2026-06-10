@@ -158,7 +158,7 @@ Dockerfile.multi-lora            # CMD gliner_multi_lora_server.py (unchanged im
 | `Dockerfile.multi-lora` | Optionally `COPY` only GPU entrypoint (same CMD) |
 | `.github/workflows/ci-multi-lora.yml` | `py_compile` new entrypoints; smoke unchanged |
 | `docs/multi-lora.md` | Document two entrypoints, remove `BACKEND=stub` |
-| `helm/.../NOTES.txt` | Unchanged URLs |
+| `helm/gliner-ner/NOTES.txt` | Multi-LoRA quick-start curls |
 
 ---
 

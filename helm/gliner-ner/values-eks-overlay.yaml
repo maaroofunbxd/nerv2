@@ -1,12 +1,10 @@
 # Example overlay for EKS + IRSA. Use with:
 #   helm upgrade --install gliner-ner ./helm/gliner-ner -n your-ns \
-#     -f helm/gliner-ner/values.yaml -f helm/gliner-ner/values-eks-irsa.example.yaml
-#
-# Replace iamRoleArn with your role (trust policy must allow OIDC for this namespace + SA name).
+#     -f helm/gliner-ner/values.yaml -f helm/gliner-ner/values-eks-overlay.yaml
 
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-  tag: 0.0.1rc3
+  tag: latest
 
 serviceAccount:
   create: true
@@ -22,3 +20,6 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
+
+nodeSelector:
+  nvidia.com/gpu.present: "true"

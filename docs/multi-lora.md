@@ -1,22 +1,20 @@
 # Multi-LoRA FastAPI Service
 
-This repo has **two separate deployments**:
+Production deploys the multi-LoRA GPU image via `helm/gliner-ner`:
 
 | Image | Entrypoint | Use case |
 | --- | --- | --- |
-| `Dockerfile` / `Dockerfile_gpu` | `server.py` | Single ONNX model, `GET /tag` |
+| `Dockerfile.multi-lora-dev` | `stub_multi_lora_server.py` | CPU dev/CI smoke |
 | `Dockerfile.multi-lora` | `gliner_multi_lora_server.py` | GPU multi-LoRA with batching/queuing |
 
-`server.py` is still used for the ONNX path (CPU/GPU ONNX images and `helm/gliner-ner`).
-The multi-LoRA service is a separate image/chart and does not replace `server.py` unless you
-migrate traffic to `helm/gliner-multi-lora`.
+## Docker images
 
-## Two images
-
-| Dockerfile | Backend | Use |
+| Dockerfile | Entrypoint | Use |
 | --- | --- | --- |
-| `Dockerfile.multi-lora-dev` | `stub_multi_lora_server.py` (CPU stub) | Fast local/CI smoke — HTTP, adapters, enriched lookup |
-| `Dockerfile.multi-lora` | `gliner_multi_lora_server.py` (GPU) | Production GPU inference with batching |
+| `Dockerfile.multi-lora-dev` | `stub_multi_lora_server.py` | CPU CI/local smoke — no PyTorch or GPU |
+| `Dockerfile.multi-lora` | `gliner_multi_lora_server.py` | Production GPU multi-LoRA inference |
+
+Legacy ONNX images (`Dockerfile`, `Dockerfile_gpu` + `server.py`) are removed; this repo deploys multi-LoRA only.
 
 Shared HTTP/tag logic lives in `ner/multi_lora/` (`app.py`, `routes.py`, `tag_pipeline.py`). Each image uses a thin entrypoint — no `BACKEND=stub|gpu` switch.
 
@@ -151,21 +149,20 @@ Main environment variables:
 
 ## Notes
 
-- The ONNX `GET /tag` service (`server.py`) remains for the `gliner` / `gliner-ner` deployment.
 - **Local dev:** adapters ship in `synthetic_adapters/` (baked into the image for smoke tests).
 - **Production:** mount a PVC (or synced volume) at `GLINER_MULTI_LORA_ADAPTER_DIR` with one folder
   per site/adapter, e.g. `.../ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216/final/`.
-  Enable `adapter.persistence` in `helm/gliner-multi-lora` when the PVC is ready.
+  Enable `adapter.persistence` in `helm/gliner-ner` when the PVC is ready.
 - `inference_path` in responses is dynamic per worker (`sgmv` when Triton SGMV path is active, `swap` when worker falls back to adapter swap mode).
 
-## Separate Deployment Artifacts
+## Deployment
 
-- Dedicated Helm chart: `helm/gliner-multi-lora`
-- Dedicated CI workflow: `.github/workflows/ci-multi-lora.yml`
+- Helm chart: `helm/gliner-ner`
+- CI workflow: `.github/workflows/ci.yml`
 
 Helm quick start:
 
 ```bash
-helm upgrade --install gliner-multi-lora ./helm/gliner-multi-lora \
+helm upgrade --install gliner-ner ./helm/gliner-ner \
   -n ner --create-namespace
 ```
