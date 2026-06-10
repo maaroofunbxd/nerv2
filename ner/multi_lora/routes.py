@@ -78,7 +78,7 @@ def register_routes(app: FastAPI, config: MultiLoraConfig) -> None:
         threshold: float = Query(default=0.5, ge=0.0, le=1.0),
     ):
         """
-        Multi-LoRA GET /tag — same response shape as the ONNX service, with per-site adapters.
+        Multi-LoRA GET /tag with per-site adapters.
 
         `adapter` is the folder name under GLINER_MULTI_LORA_ADAPTER_DIR (typically the site id).
         """
