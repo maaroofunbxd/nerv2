@@ -42,8 +42,8 @@ class GPUBackend:
 
         self.workers: list[GPUWorker] = []
         self.in_queues: list[multiprocessing.Queue] = []
-        self.out_queue: multiprocessing.Queue = multiprocessing.Queue()
-        self.ready_queue: multiprocessing.Queue = multiprocessing.Queue()
+        self.out_queue: multiprocessing.Queue | None = None
+        self.ready_queue: multiprocessing.Queue | None = None
         self.idle_workers: asyncio.Queue = asyncio.Queue()
         self.shutdown_event = asyncio.Event()
         self.gather_task: Optional[asyncio.Task] = None
@@ -66,6 +66,10 @@ class GPUBackend:
         self.in_queues = []
         self.shutdown_event = asyncio.Event()
         self.idle_workers = asyncio.Queue()
+        # Queues must be created after spawn is set — creating them in __init__
+        # uses the default fork context and breaks worker.start() on Linux.
+        self.out_queue = multiprocessing.Queue()
+        self.ready_queue = multiprocessing.Queue()
 
         logger.info("Starting GPU backend with %s workers", self.config.num_workers)
         for i in range(self.config.num_workers):
