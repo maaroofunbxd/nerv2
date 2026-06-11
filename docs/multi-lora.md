@@ -43,6 +43,22 @@ docker run --gpus all --rm -p 8000:8000 \
   gliner:local
 ```
 
+
+## v4.25 runtime (default GPU production)
+
+Production GPU image uses `gliner_multi_lora_server_v2.py` (continuous batching + optional CUDA graphs) via `gliner_multi_lora_server.py` when `GLINER_MULTI_LORA_RUNTIME=v2` (default).
+
+| Env | Default | Notes |
+|-----|---------|-------|
+| `GLINER_MULTI_LORA_RUNTIME` | `v2` | Set `v1` for legacy multiprocessing worker pool |
+| `USE_CUDA_GRAPHS` | `1` | Set `0` to disable CUDA graph capture |
+| `PREP_THREADS` | `2` | CPU prep thread pool |
+| `POST_THREADS` | `2` | CPU postprocess thread pool |
+| `GLINER_MULTI_LORA_NUM_WORKERS` | accepted | **Ignored by v2** (single-process pipeline) |
+| `GLINER_MULTI_LORA_BATCH_WAIT_MS` | accepted | **Ignored by v2** (late batch formation) |
+
+Legacy fallbacks (`MODEL_ID`, `ADAPTER_DIR`, `MAX_POOL`, etc.) are also accepted by v2.
+
 ## Endpoints
 
 - `GET /tag` — production tagging API (same shape as ONNX `server.py`, plus `adapter` + `threshold`)

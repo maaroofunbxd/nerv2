@@ -79,6 +79,7 @@ jobs:
           python3 -m py_compile \
             stub_multi_lora_server.py \
             gliner_multi_lora_server.py \
+            gliner_multi_lora_server_v2.py \
             ner/tag_pipeline.py \
             ner/enriched_product_type.py \
             ner/multi_lora/app.py \
@@ -86,6 +87,7 @@ jobs:
             ner/multi_lora/gpu_backend.py \
             ner/multi_lora/stub_backend.py \
             ner/multi_lora/gpu_pool.py \
+            ner/multi_lora/v2_tag_routes.py \
             scripts/benchmark_gpu_pool.py
           bash -n scripts/smoke_multi_lora.sh
 

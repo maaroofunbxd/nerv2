@@ -52,6 +52,14 @@ spec:
               value: {{ .Values.runtime.batchWaitMs | quote }}
             - name: GLINER_MULTI_LORA_BASE_LABELS
               value: {{ .Values.runtime.baseLabels | quote }}
+            - name: GLINER_MULTI_LORA_RUNTIME
+              value: {{ .Values.runtime.serverRuntime | default "v2" | quote }}
+            - name: USE_CUDA_GRAPHS
+              value: {{ .Values.runtime.useCudaGraphs | default "1" | quote }}
+            - name: PREP_THREADS
+              value: {{ .Values.runtime.prepThreads | default "2" | quote }}
+            - name: POST_THREADS
+              value: {{ .Values.runtime.postThreads | default "2" | quote }}
             - name: PYTORCH_CUDA_ALLOC_CONF
               value: {{ .Values.runtime.cudaAllocConf | quote }}
             - name: HF_HOME

@@ -51,6 +51,7 @@ print(f'vLLM: {vllm.__version__}')" \
 
 COPY ner ./ner
 COPY gliner_multi_lora_server.py ./
+COPY gliner_multi_lora_server_v2.py ./
 COPY synthetic_adapters ./synthetic_adapters
 
 ENV NLTK_DATA=/app/.cache/nltk_data

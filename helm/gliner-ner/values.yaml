@@ -56,6 +56,11 @@ adapter:
     mountPath: /data/adapters
 
 runtime:
+  # v4.25 continuous-batching runtime (gliner_multi_lora_server_v2)
+  serverRuntime: v2
+  useCudaGraphs: "1"
+  prepThreads: "2"
+  postThreads: "2"
   numWorkers: "6"
   maxPool: "40"
   requestTimeoutSeconds: "0.39"
