@@ -20,6 +20,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     software-properties-common \
     ca-certificates \
     curl \
+    gcc \
+    g++ \
     && add-apt-repository -y ppa:deadsnakes/ppa \
     && apt-get update && apt-get install -y --no-install-recommends \
     python3.12 \
@@ -62,6 +64,7 @@ ENV HF_HOME=/var/cache/huggingface
 ENV GLINER_MULTI_LORA_ADAPTER_DIR=/app/synthetic_adapters
 ENV GLINER_MULTI_LORA_MODEL_ID=fastino/gliner2-multi-v1
 ENV GLINER_MULTI_LORA_BASE_LABELS=product,modifier
+ENV CC=gcc
 ENV PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 EXPOSE 8000
