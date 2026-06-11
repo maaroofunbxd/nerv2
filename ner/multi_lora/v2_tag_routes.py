@@ -14,7 +14,7 @@ from ner.utils.understandings import get_understandings
 def register_v2_tag_routes(
     app: FastAPI,
     *,
-    predict: Callable[[str, str, float], Awaitable[Mapping[str, Any]]],
+    predict: Callable[[str, str, float], Awaitable[Mapping[str, Any]]],  # (text, adapter_id, threshold)
     available_adapters: Callable[[], set[str]],
 ) -> None:
     def _validate_adapter(adapter_id: str) -> None:

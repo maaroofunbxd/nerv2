@@ -1350,7 +1350,7 @@ async def _run_ner_request(req: NERRequest) -> dict:
     }
 
 
-async def _predict_text(adapter_id: str, text: str, threshold: float) -> dict:
+async def _predict_text(text: str, adapter_id: str, threshold: float) -> dict:
     return await _run_ner_request(NERRequest(text=text, adapter_id=adapter_id, threshold=threshold))
 
 
