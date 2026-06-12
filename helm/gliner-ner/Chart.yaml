@@ -1,6 +1,6 @@
 apiVersion: v2
 name: gliner-ner
-description: Minimal GLiNER-only NER HTTP service (GET /tag)
+description: GLiNER multi-LoRA NER HTTP service (GET /tag, POST /ner, GET /health)
 type: application
-version: 0.1.0
-appVersion: "1.0.0"
+version: 0.2.0
+appVersion: "4.21-gliner"

@@ -1,18 +1,14 @@
 [project]
 name = "nerv2-gliner"
 version = "0.1.0"
-description = "Minimal HTTP service: GLiNER ONNX NER with GET /tag only"
+description = "GLiNER multi-LoRA NER HTTP service (GET /tag, POST /ner)"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "fastapi>=0.115.0",
-    "gunicorn>=23.0.0",
     "uvicorn[standard]>=0.32.0",
-    "gliner2-onnx==0.1.1",
     "nltk>=3.6.6",
-    "numpy<2.0.0",
-    "onnxruntime-gpu==1.18.0; sys_platform != 'darwin'",
-    "onnxruntime==1.18.0; sys_platform == 'darwin'",
+    "pydantic>=2.0.0",
 ]
 
 [dependency-groups]

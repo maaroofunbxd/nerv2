@@ -1,4 +1,4 @@
-# Default image — align with your ECR repo / CI tag.
+# GLiNER multi-LoRA GPU service (GET /tag, POST /ner, GET /health).
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
   tag: latest
@@ -9,19 +9,12 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
-replicaCount: 2
+replicaCount: 1
 
 # Pod ServiceAccount (recommended: create=true on EKS/GKE; set the block for your cloud).
 #
-# EKS (IRSA): set eks.iamRoleArn — adds annotation eks.amazonaws.com/role-arn. The IAM role
-# trust policy must allow this namespace/serviceAccountName OIDC subject.
-#
+# EKS (IRSA): set eks.iamRoleArn — adds annotation eks.amazonaws.com/role-arn.
 # GKE (Workload Identity): set gke.gcpServiceAccount — adds iam.gke.io/gcp-service-account.
-# You must still bind the K8s SA ↔ GSA in GCP (gcloud iam service-accounts add-iam-policy-binding …).
-# That identity is for GCP (e.g. GCR pull). The init container still uses AWS CLI for S3 unless
-# you supply AWS creds separately (e.g. model.initSync.extraEnv from a Secret).
-#
-# You can also put arbitrary keys in annotations; eks/gke fields override the same key if duplicated.
 serviceAccount:
   create: false
   name: ""
@@ -33,27 +26,6 @@ serviceAccount:
 
 podAnnotations: {}
 podLabels: {}
-
-# Model layout matches server defaults: GLINER_NER_BASE_PATH + GLINER_DEPLOYMENT_ID.
-model:
-  deploymentId: v0
-  # Sync ONNX bundle into an emptyDir before the app starts (same pattern as entity-extraction init).
-  initSync:
-    enabled: true
-    image: public.ecr.aws/aws-cli/aws-cli:2.15.57
-    s3Uri: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
-    awsRegion: us-east-1
-    # Extra env for the init container (e.g. static credentials — prefer IRSA / node role instead).
-    extraEnv: []
-
-# Passed through to the app container (FastAPI / GLiNER).
-extraEnv: []
-# Example:
-# extraEnv:
-#   - name: LOG_LEVEL
-#     value: INFO
-#   - name: GLINER_ENTITY_LABELS
-#     value: "product_type,modifier"
 
 service:
   type: ClusterIP
@@ -71,17 +43,58 @@ ingress:
           pathType: Prefix
   tls: []
 
-resources: {}
+model:
+  id: fastino/gliner2-multi-v1
+
+adapter:
+  # LoRA weights: one subfolder per site/adapter id, each with a `final/` directory.
+  # Local/smoke images bake in /app/synthetic_adapters; production should use a PVC mount.
+  directory: /app/synthetic_adapters
+  persistence:
+    enabled: false
+    existingClaim: ""
+    mountPath: /data/adapters
+
+runtime:
+  # v4.25 continuous-batching runtime (gliner_multi_lora_server_v2)
+  serverRuntime: v2
+  useCudaGraphs: "1"
+  prepThreads: "2"
+  postThreads: "2"
+  numWorkers: "6"
+  maxPool: "40"
+  requestTimeoutSeconds: "0.39"
+  queueDepthLimit: "500"
+  batchWaitMs: "15"
+  baseLabels: "product,modifier"
+  cudaAllocConf: "expandable_segments:True"
+
+huggingface:
+  cacheDir: /var/cache/huggingface
+  tokenSecretName: ""
+  tokenSecretKey: HF_TOKEN
+
+extraEnv: []
+
+resources:
+  limits:
+    nvidia.com/gpu: 1
+  requests:
+    nvidia.com/gpu: 1
+    cpu: "1"
+    memory: 4Gi
 
 nodeSelector: {}
-tolerations: []
-affinity: []
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+affinity: {}
 
-# First /tag request loads ONNX — allow a generous startup window.
 probes:
   startup:
     periodSeconds: 10
-    failureThreshold: 60
+    failureThreshold: 90
   readiness:
     periodSeconds: 10
     failureThreshold: 6

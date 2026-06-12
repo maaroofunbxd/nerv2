@@ -1,7 +1,6 @@
-name: CI — Build, test, scan & push (ECR + GCR)
+name: CI — Build, test & push
 
-# Container registry push: edit PUSH_ON_* flags under build-test-push (each is its own
-# expression). Enable PR pushes by setting PUSH_ON_PULL_REQUEST to a real condition.
+# Registry push: edit PUSH_ON_* flags under build-test-push.env.
 # Add new keys (e.g. PUSH_ON_STAGING) and append the name to the `for f in …` list in
 # the "Registry push policy" step.
 
@@ -17,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       push_container_registries:
-        description: After build, push image to ECR/GCR (requires credentials).
+        description: After build, push GLiNER image to ECR/GCR.
         type: boolean
         default: false
 
@@ -30,20 +29,12 @@ env:
   ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
   AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-  ECR_REPOSITORY:     gliner   # ← temporay name change
-  CONTAINER_NAME:     app-smoke-test
-  APP_PORT:           8080            # ← change
-  S3_GLINER_PREFIX: s3://unbxd-ai-pipeline/entity-extraction/gliner_ner/v0/
-
-  # GCP / GCR — same names can live under Repo Settings → *Variables* or *Secrets*.
-  # If these were only in Variables, using `secrets.*` alone stays empty — we try vars first.
+  ECR_REPOSITORY: gliner
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
   GCR_SERVICE_KEY: ${{ vars.GCR_SERVICE_KEY || secrets.GCR_SERVICE_KEY }}
-  # Registry hostname: gcr.io, us.gcr.io, … — typically `secrets.GCR_URL`; Variable overrides if both set and secret empty.
   GCR_URL: ${{ secrets.GCR_URL || vars.GCR_URL || 'gcr.io' }}
 
 jobs:
-  # Renders chart YAML only (no cluster). Typically ~30–60s including Helm setup.
   helm-validate:
     runs-on: ubuntu-latest
     steps:
@@ -66,39 +57,102 @@ jobs:
       - name: helm template — optional combinations
         run: |
           helm template ci helm/gliner-ner --set serviceAccount.create=true
-          helm template ci helm/gliner-ner --set model.initSync.enabled=false
+          helm template ci helm/gliner-ner \
+            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/s3-sync-role
+          helm template ci helm/gliner-ner \
+            --set serviceAccount.gke.gcpServiceAccount=gliner@my-project.iam.gserviceaccount.com
+          helm template ci helm/gliner-ner \
+            --set adapter.persistence.enabled=true \
+            --set adapter.persistence.existingClaim=gliner-adapters
 
-      - name: helm template — EKS IRSA + GKE Workload Identity
+  smoke-stub:
+    name: Smoke (stub / CPU dev image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Static sanity checks
         run: |
-          helm template ci helm/gliner-ner \
-            --set serviceAccount.create=true \
-            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/gliner-ner-s3
-          helm template ci helm/gliner-ner \
-            --set serviceAccount.create=true \
-            --set serviceAccount.gke.gcpServiceAccount=gliner-wi@my-project.iam.gserviceaccount.com
+          python3 -m py_compile \
+            stub_multi_lora_server.py \
+            gliner_multi_lora_server.py \
+            gliner_multi_lora_server_v2.py \
+            ner/tag_pipeline.py \
+            ner/enriched_product_type.py \
+            ner/multi_lora/app.py \
+            ner/multi_lora/routes.py \
+            ner/multi_lora/gpu_backend.py \
+            ner/multi_lora/stub_backend.py \
+            ner/multi_lora/gpu_pool.py \
+            ner/multi_lora/v2_tag_routes.py \
+            scripts/benchmark_gpu_pool.py
+          bash -n scripts/smoke_multi_lora.sh
+
+      - name: Build dev image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.multi-lora-dev
+          load: true
+          tags: gliner-dev:ci
+          cache-from: type=gha,scope=gliner-dev
+          cache-to: type=gha,mode=max,scope=gliner-dev
+
+      - name: Start container
+        run: |
+          docker run -d --name gliner-dev --publish 18000:8000 gliner-dev:ci
+
+      - name: Smoke test HTTP /tag
+        run: BASE_URL=http://127.0.0.1:18000 bash scripts/smoke_multi_lora.sh
+
+      - name: Tear down test container
+        if: always()
+        run: |
+          docker stop gliner-dev 2>/dev/null || true
+          docker rm -f gliner-dev 2>/dev/null || true
+
+  resolve-tags:
+    runs-on: ubuntu-latest
+    outputs:
+      base_tag: ${{ steps.extract_tag.outputs.base_tag }}
+    steps:
+      - name: Extract base image tag
+        id: extract_tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          tag=$GITHUB_SHA
+
+          if [ -n "$GITHUB_HEAD_REF" ]; then
+            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
+            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
+          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
+            tag="latest"
+          fi
+
+          if [ -n "$RELEASE_TAG" ]; then
+            tag="$RELEASE_TAG"
+          fi
+
+          echo "base_tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Resolved base tag → $tag"
 
   build-test-push:
+    needs: resolve-tags
+    name: Build GPU production image
     runs-on: ubuntu-latest
     env:
-      # --- Push when any flag below is true (see "Registry push policy" step) ---
+      BUILD_TAG: ${{ needs.resolve-tags.outputs.base_tag }}
       PUSH_ON_RELEASE: ${{ github.event_name == 'release' }}
       PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      # Example PR gate: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
       PUSH_ON_PULL_REQUEST: ${{ true }}
       PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
-      # Example: another branch — add name to push_policy `for f in` list
-      # PUSH_ON_PUSH_STAGING: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
-
     permissions:
-      id-token: write   # OIDC
+      id-token: write
       contents: read
-      security-events: write  # for uploading Trivy SARIF results
-
-    outputs:
-      build_tag: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-      ecr_image: ${{ steps.image_refs.outputs.ecr }}
-      gcr_image: ${{ steps.image_refs.outputs.gcr }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -120,167 +174,40 @@ jobs:
           done
           echo "enabled=false" >> "$GITHUB_OUTPUT"
 
-      # # ── AWS auth (OIDC — no stored keys) ────────────────────────────────────
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
-        id: aws
         with:
-          # role-to-assume: arn:aws:iam::012629307706:role/github-actions-ecr-role
-          aws-region:     ${{ env.AWS_DEFAULT_REGION }}
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
           aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
 
-      # ── Resolve image tag ────────────────────────────────────────────────────
-      - name: Extract Tag
-        id: extract_tag
-        env:
-          RELEASE_TAG: ${{ github.event.release.tag_name }}   # safe — no interpolation in shell
-        run: |
-          tag=$GITHUB_SHA
-
-          if [ -n "$GITHUB_HEAD_REF" ]; then
-            CLEAN_REF=$(echo "$GITHUB_HEAD_REF" | sed 's/\//-/g')
-            tag="PR_${GITHUB_ACTOR}_${CLEAN_REF}"
-          elif [ "${GITHUB_REF#refs/heads/}" == "main" ]; then
-            tag="latest"
-          fi
-
-          # Release tag wins over everything
-          if [ -n "$RELEASE_TAG" ]; then
-            tag="$RELEASE_TAG"
-          fi
-
-          echo "BUILD_TAG=$tag" >> $GITHUB_OUTPUT
-          echo "Resolved tag → $tag"
-
-      # ── Login to ECR ─────────────────────────────────────────────────────────
       - name: Login to Amazon ECR
-        id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # ── Build (with layer cache) ──────────────────────────────────────────────
+      - name: Free disk space on runner
+        run: |
+          echo "Disk before cleanup:" && df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          docker builder prune -af || true
+          echo "Disk after cleanup:" && df -h
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Download GLiNER ONNX model
-        id: model
-        run: |
-          mkdir -p model-cache/v0
-          if [ "${{ steps.aws.outcome }}" = "success" ]; then
-            aws s3 sync "${{ env.S3_GLINER_PREFIX }}" "model-cache/v0/" --no-progress
-            echo "has_model=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "AWS credentials not configured — skipping S3 sync (smoke allows 503)." >&2
-            echo "has_model=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Build Docker image
-        id: build
+      - name: Build GPU image (push when registry policy enabled)
         uses: docker/build-push-action@v6
         with:
           context: .
-          load: true      # loads into local daemon for smoke-testing below
-          push: false
+          file: Dockerfile.multi-lora
+          push: ${{ steps.push_policy.outputs.enabled == 'true' }}
           tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
+            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
             ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
           labels: |
             git-commit=${{ github.sha }}
             build-date=${{ github.run_id }}
-          cache-from: type=gha
-          cache-to:   type=gha,mode=max
-
-      # ── Smoke test ────────────────────────────────────────────────────────────
-      - name: Start container
-        run: |
-          docker run -d \
-            --name "$CONTAINER_NAME" \
-            --publish "$APP_PORT:$APP_PORT" \
-            -v "$GITHUB_WORKSPACE/model-cache:/models/gliner_ner:ro" \
-            -e GLINER_NER_BASE_PATH=/models/gliner_ner \
-            -e GLINER_DEPLOYMENT_ID=v0 \
-            "${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}"
-
-      - name: Wait for container to be healthy
-        run: |
-          echo "Waiting for container to stabilise..."
-          for i in $(seq 1 15); do
-            STATUS=$(docker inspect --format='{{.State.Status}}' "$CONTAINER_NAME" 2>/dev/null || echo "missing")
-            echo "  attempt $i — status: $STATUS"
-
-            if [ "$STATUS" == "exited" ] || [ "$STATUS" == "dead" ]; then
-              echo "❌ Container stopped unexpectedly. Logs:"
-              docker logs "$CONTAINER_NAME"
-              exit 1
-            fi
-
-            if [ "$STATUS" == "running" ]; then
-              echo "✅ Container is running."
-              exit 0
-            fi
-
-            sleep 2
-          done
-
-          echo "❌ Container never reached 'running'. Logs:"
-          docker logs "$CONTAINER_NAME"
-          exit 1
-
-
-      - name: Wait for /tag
-        run: |
-          for i in $(seq 1 45); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8080/tag?q=ping" || true)
-            if [ "$code" = "200" ] || [ "$code" = "503" ]; then
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "Container did not respond"; docker logs "$CONTAINER_NAME"; exit 1
-
-      - name: Smoke test HTTP /tag
-        env:
-          EXPECT_MODEL: ${{ steps.model.outputs.has_model }}
-        run: bash scripts/ci_smoke_http.sh
-
-
-      - name: Install tmate (False by default)
-        uses: mxschmitt/action-tmate@v3  # Updated to the more standard version
-        # Change 'false' to 'true' below to enable tmate debugging
-        if: ${{ failure() && true }}
-        timeout-minutes: 30  # Gives you an hour of debugging before it auto-kills
-
-      - name: Container logs on failure
-        if: failure()
-        run: docker logs "$CONTAINER_NAME" 2>&1 || true
-
-      - name: Tear down test container
-        if: always()
-        run: |
-          docker stop  "$CONTAINER_NAME" 2>/dev/null || true
-          docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
-
-      # ── Push to registries (same job as build: image is available locally via earlier `load: true`) ──
-      # A separate job would need a second build or pull-from-ECR before retagging to GCR.
-      - name: Push image to Amazon ECR (build tag)
-        if: steps.push_policy.outputs.enabled == 'true'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ steps.extract_tag.outputs.BUILD_TAG }}
-          cache-from: type=gha
-          cache-to:   type=gha,mode=max
-
-      - name: Push image to Amazon ECR (sha tag)
-        if: steps.push_policy.outputs.enabled == 'true' && github.event_name != 'release'
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
-          cache-from: type=gha
-          cache-to:   type=gha,mode=max
+          cache-from: type=gha,scope=gliner-gpu
+          cache-to: type=gha,mode=min,scope=gliner-gpu
 
       - name: Authenticate to Google Cloud (GCR)
         id: auth-gcp
@@ -296,7 +223,7 @@ jobs:
       - name: Push image to Google Container Registry
         if: steps.auth-gcp.conclusion == 'success'
         env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
+          TAG: ${{ env.BUILD_TAG }}
           GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
           GCR_URL: ${{ env.GCR_URL }}
           ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
@@ -305,6 +232,7 @@ jobs:
           gcloud auth configure-docker -q
           SRC="${ECR_REGISTRY}/${REPOSITORY}"
           DST="${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}"
+          docker pull "$SRC:${TAG}"
           docker tag "$SRC:${TAG}" "$DST:${TAG}"
           docker push "$DST:${TAG}"
           if [ "${GITHUB_EVENT_NAME}" != "release" ]; then
@@ -312,27 +240,9 @@ jobs:
             docker push "$DST:sha-${GITHUB_SHA}"
           fi
 
-      - name: image refs
-        id: image_refs
-        if: always() && steps.extract_tag.outcome == 'success'
-        env:
-          TAG: ${{ steps.extract_tag.outputs.BUILD_TAG }}
-          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
-          GCR_URL: ${{ env.GCR_URL }}
-          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
-          REPOSITORY: ${{ env.ECR_REPOSITORY }}
-        run: |
-          echo "ecr=${ECR_REGISTRY}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          if [ -n "${GCP_PROJECT_ID}" ]; then
-            echo "gcr=${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}:${TAG}" >> "$GITHUB_OUTPUT"
-          else
-            echo "gcr=" >> "$GITHUB_OUTPUT"
-          fi
-
-  # Single place for the run summary (includes parallel jobs).
   ci-results:
     name: CI results
-    needs: [helm-validate, build-test-push]
+    needs: [helm-validate, smoke-stub, resolve-tags, build-test-push]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -341,32 +251,37 @@ jobs:
       - name: CI Results
         env:
           HELM: ${{ needs.helm-validate.result }}
+          SMOKE: ${{ needs.smoke-stub.result }}
           BUILD: ${{ needs.build-test-push.result }}
-          TAG: ${{ needs.build-test-push.outputs.build_tag }}
-          ECR_REF: ${{ needs.build-test-push.outputs.ecr_image }}
-          GCR_REF: ${{ needs.build-test-push.outputs.gcr_image }}
+          TAG: ${{ needs.resolve-tags.outputs.base_tag }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          ECR_REPOSITORY: ${{ env.ECR_REPOSITORY }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
+          GCR_URL: ${{ env.GCR_URL }}
         run: |
+          ECR_REF="${ECR_REGISTRY}/${ECR_REPOSITORY}:${TAG}"
+          if [ -n "${GCP_PROJECT_ID}" ]; then
+            GCR_REF="${GCR_URL}/${GCP_PROJECT_ID}/${ECR_REPOSITORY}:${TAG}"
+          else
+            GCR_REF="—"
+          fi
+
           {
             echo "### CI Results"
             echo ""
             echo "| Check | Result |"
             echo "| --- | --- |"
             echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
-            echo "| Build, smoke, publish | ${BUILD} |"
+            echo "| Stub dev image smoke (\`GET /tag\`) | ${SMOKE} |"
+            echo "| GPU image build and publish | ${BUILD} |"
             echo ""
             echo "| Delivery | Value |"
             echo "| --- | --- |"
             echo "| Image tag | \`${TAG:-—}\` |"
             echo "| Amazon ECR | \`${ECR_REF:-—}\` |"
-            if [ -n "${GCR_REF}" ]; then
-              echo "| Google GCR | \`${GCR_REF}\` |"
-            else
-              echo "| Google GCR | — (set Variables or Secrets: \`GCP_PROJECT_ID\`, \`GCR_SERVICE_KEY\`, optional \`GCR_URL\`) |"
-            fi
+            echo "| Google GCR | \`${GCR_REF}\` |"
             echo "| Short SHA | \`${GITHUB_SHA:0:8}\` |"
             echo "| Actor | ${{ github.actor }} |"
             echo "| Event | ${{ github.event_name }} |"
             echo "| Ref | ${{ github.ref }} |"
-            echo ""
-            echo "Registry push when any \`PUSH_ON_*\` flag is true — edit under \`build-test-push.env\` and extend the \`push_policy\` step list."
           } >> "$GITHUB_STEP_SUMMARY"
