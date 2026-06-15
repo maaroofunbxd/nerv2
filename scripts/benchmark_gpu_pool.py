@@ -97,7 +97,7 @@ def _adapter_names(args: argparse.Namespace) -> list[str]:
         lo_s, hi_s = args.adapter_range.split("-", 1)
         lo, hi = int(lo_s), int(hi_s)
         return [f"adapter_{i:02d}" for i in range(lo, hi + 1)]
-    return ["adapter_01"]
+    return ["adapter_00"]
 
 
 def _load_texts(args: argparse.Namespace) -> list[str]:

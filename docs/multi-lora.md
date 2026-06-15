@@ -75,7 +75,7 @@ Legacy fallbacks (`MODEL_ID`, `ADAPTER_DIR`, `MAX_POOL`, etc.) are also accepted
 | `threshold` | Confidence threshold (default `0.5`) |
 
 ```bash
-curl "http://localhost:8000/tag?q=mango%20ice%20cream&adapter=adapter_01&threshold=0.5"
+curl "http://localhost:8000/tag?q=mango%20ice%20cream&adapter=ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216&threshold=0.5"
 ```
 
 Production example:
@@ -97,7 +97,7 @@ Response shape matches the ONNX `/tag` service:
   },
   "diagnostics": {
     "executionTime": 42,
-    "adapter_id": "adapter_01",
+    "adapter_id": "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216",
     "worker_id": 0,
     "inference_path": "sgmv"
   }
@@ -111,7 +111,7 @@ Response shape matches the ONNX `/tag` service:
 ```json
 {
   "text": "mango ice cream",
-  "adapter_id": "adapter_01",
+  "adapter_id": "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216",
   "threshold": 0.5
 }
 ```
@@ -125,7 +125,7 @@ curl -X POST "http://localhost:8000/ner" \
   -H "Content-Type: application/json" \
   -d '{
         "text": "mango ice cream",
-        "adapter_id": "adapter_01",
+        "adapter_id": "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216",
         "threshold": 0.5
       }'
 ```
@@ -211,7 +211,7 @@ python scripts/benchmark_gpu_pool.py \
 # GET /tag path
 python scripts/benchmark_gpu_pool.py \
   --endpoint tag \
-  --adapter adapter_01 \
+  --adapter ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216 \
   --requests 200
 
 # Optional: sample GPU on the **client** host (co-locate client on GPU node for util)
