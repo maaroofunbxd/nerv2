@@ -35,7 +35,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: PORT
-              value: "8000"
+              value: {{ .Values.containerPort | quote }}
             - name: GLINER_MULTI_LORA_MODEL_ID
               value: {{ .Values.model.id | quote }}
             - name: GLINER_MULTI_LORA_ADAPTER_DIR
@@ -76,23 +76,23 @@ spec:
             {{- end }}
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: {{ .Values.containerPort }}
               protocol: TCP
           startupProbe:
             httpGet:
-              path: /health
+              path: {{ .Values.probes.startup.path | default "/health" | quote }}
               port: http
             periodSeconds: {{ .Values.probes.startup.periodSeconds }}
             failureThreshold: {{ .Values.probes.startup.failureThreshold }}
           readinessProbe:
             httpGet:
-              path: /health
+              path: {{ .Values.probes.readiness.path | default "/health" | quote }}
               port: http
             periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
             failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
           livenessProbe:
             httpGet:
-              path: /health
+              path: {{ .Values.probes.liveness.path | default "/health" | quote }}
               port: http
             initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
             periodSeconds: {{ .Values.probes.liveness.periodSeconds }}

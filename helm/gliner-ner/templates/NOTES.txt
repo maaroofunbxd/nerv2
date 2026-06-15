@@ -6,7 +6,7 @@ Quick checks:
 
   kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "gliner-ner.fullname" . }} 8000:{{ .Values.service.port }}
   curl -sS "http://127.0.0.1:8000/health"
-  curl -sS "http://127.0.0.1:8000/tag?q=mango%20ice%20cream&adapter=adapter_01&threshold=0.5"
+  curl -sS "http://127.0.0.1:8000/tag?q=mango%20ice%20cream&adapter=ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216&threshold=0.5"
 
 Base model: {{ .Values.model.id }} (downloaded to {{ .Values.huggingface.cacheDir }} on first start).
 Adapters: {{ if .Values.adapter.persistence.enabled }}{{ .Values.adapter.persistence.mountPath }} (PVC {{ .Values.adapter.persistence.existingClaim }}){{ else }}{{ .Values.adapter.directory }} (baked into image){{ end }}.

@@ -32,6 +32,9 @@ service:
   port: 80
   annotations: {}
 
+# Container HTTP port (also sets PORT env for the app).
+containerPort: 8000
+
 ingress:
   enabled: false
   className: nginx
@@ -92,13 +95,17 @@ tolerations:
 affinity: {}
 
 probes:
+  # Use /health for all probes — /tag requires adapter= and returns 422 without it.
   startup:
+    path: /health
     periodSeconds: 10
     failureThreshold: 90
   readiness:
+    path: /health
     periodSeconds: 10
     failureThreshold: 6
   liveness:
+    path: /health
     initialDelaySeconds: 60
     periodSeconds: 30
     failureThreshold: 3
