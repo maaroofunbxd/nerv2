@@ -27,13 +27,14 @@ concurrency:
 env:
   AWS_DEFAULT_REGION: us-east-1
   ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  AWS_GITHUB_OIDC_ROLE_ARN: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
   ECR_REPOSITORY: gliner
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID || secrets.GCP_PROJECT_ID }}
   GCR_SERVICE_KEY: ${{ vars.GCR_SERVICE_KEY || secrets.GCR_SERVICE_KEY }}
   GCR_URL: ${{ secrets.GCR_URL || vars.GCR_URL || 'gcr.io' }}
-
+permissions:
+  id-token: write
+  contents: read
 jobs:
   helm-validate:
     runs-on: ubuntu-latest
@@ -174,12 +175,13 @@ jobs:
           done
           echo "enabled=false" >> "$GITHUB_OUTPUT"
 
-      - name: Configure AWS credentials
+      - name: Configure AWS Credentials via OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-region: ${{ env.AWS_DEFAULT_REGION }}
-          aws-access-key-id: ${{ env.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+          role-to-assume: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_DEFAULT_REGION}}
+          audience: sts.amazonaws.com
+          role-session-name: github-${{ github.run_id }}
 
       - name: Login to Amazon ECR
         uses: aws-actions/amazon-ecr-login@v2
