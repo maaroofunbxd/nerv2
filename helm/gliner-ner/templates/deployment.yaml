@@ -9,6 +9,8 @@ metadata:
     {{- end }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  strategy:
+      type: Recreate  
   selector:
     matchLabels:
       {{- include "gliner-ner.selectorLabels" . | nindent 6 }}
