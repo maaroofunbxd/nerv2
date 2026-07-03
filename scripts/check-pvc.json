@@ -1,0 +1,26 @@
+{
+  "spec": {
+    "volumes": [
+      {
+        "name": "adapter-volume",
+        "persistentVolumeClaim": {
+          "claimName": "boson-data"
+        }
+      }
+    ],
+    "containers": [
+      {
+        "name": "check-pvc",
+        "image": "busybox",
+        "command": ["sh"],
+        "args": ["-c", "ls -la /mnt/adapters/gliner/ && sleep 3600"],
+        "volumeMounts": [
+          {
+            "name": "adapter-volume",
+            "mountPath": "/mnt/adapters"
+          }
+        ]
+      }
+    ]
+  }
+}
