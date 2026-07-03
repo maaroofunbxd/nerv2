@@ -57,7 +57,7 @@ adapter:
   persistence:
     enabled: true
     existingClaim: "boson-data"
-    mountPath: /data/adapters
+    mountPath: /app/data/gliner
 
 runtime:
   # v4.25 continuous-batching runtime (gliner_multi_lora_server_v2)
