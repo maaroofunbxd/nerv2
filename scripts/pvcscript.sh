@@ -3,26 +3,24 @@
 # 1. Force clear the old fixer pod
 kubectl delete pod pvc-fixer --grace-period=0 --force 2>/dev/null
 
-# 2. Spin up the new one
+# 2. Spin up the fixer pod
 kubectl run pvc-fixer --image=busybox --overrides="$(cat scripts/check-pvc.json)"
 
-# 3. FIX: Securely wait until the pod is actually ready to accept exec commands
+# 3. Wait until the pod is fully running
 echo "Waiting for pvc-fixer pod to be ready..."
 kubectl wait --for=condition=Ready pod/pvc-fixer --timeout=60s
 
-# 4. Clear out old nested structures on the PVC
-kubectl exec pvc-fixer -- sh -c "rm -rf /mnt/adapters/gliner/*"
+# 4. Clean out any mismatched directories on the volume
+kubectl exec pvc-fixer -- sh -c "rm -rf /mnt/adapters/*"
 
-# 5. Sync the layouts
+# 5. Sync your layouts with the nested gliner folder (Production Match!)
 for folder in synthetic_adapters/*/; do
   site=$(basename "$folder")
-  echo "Syncing $site layout to PVC..."
+  echo "Syncing $site layout to PVC under gliner/ folder..."
   
-  # Create the target directory structure on the PVC
+  # Notice the "gliner/" wrapper is back here!
   kubectl exec pvc-fixer -- mkdir -p /mnt/adapters/gliner/"$site"/model/lora_adapter
-  
-  # FIX: Cleaned up cp syntax to copy contents smoothly into the pre-made folder
   kubectl cp synthetic_adapters/"$site"/model/lora_adapter/. pvc-fixer:/mnt/adapters/gliner/"$site"/model/lora_adapter/
 done
 
-echo "🎉 All adapters successfully synced to PVC!"
+echo "🎉 PVC successfully populated with production layout!"
