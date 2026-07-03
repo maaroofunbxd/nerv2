@@ -4,7 +4,7 @@
 
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-  tag: latest
+  tag: 0.0.1rc5
 
 serviceAccount:
   create: true
@@ -23,3 +23,12 @@ ingress:
 
 nodeSelector:
   nvidia.com/gpu.present: "true"
+
+adapter:
+  # LoRA weights: one subfolder per site/adapter id, each with a `final/` directory.
+  # Local/smoke images bake in /app/synthetic_adapters; production should use a PVC mount.
+  directory: /app/synthetic_adapters
+  persistence:
+    enabled: true
+    existingClaim: "boson-data"
+    mountPath: /data/adapters

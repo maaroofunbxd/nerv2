@@ -1,0 +1,103 @@
+# Merged from helm/gliner-ner/values.yaml + values-eks-overlay.yaml (multi-LoRA GPU v2).
+image:
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+  tag: 0.0.1rc5
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+replicaCount: 1
+
+serviceAccount:
+  create: true
+  name: s3-sync-sa
+  annotations: {}
+  eks:
+    iamRoleArn: arn:aws:iam::012629307706:role/s3-sync-role
+  gke:
+    gcpServiceAccount: ""
+
+podAnnotations: {}
+podLabels: {}
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: gliner.prod.ap-southeast-1.infra
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+model:
+  id: fastino/gliner2-multi-v1
+
+adapter:
+  directory: /app/synthetic_adapters
+  persistence:
+    enabled: false
+    existingClaim: ""
+    mountPath: /data/adapters
+
+runtime:
+  serverRuntime: v2
+  useCudaGraphs: "1"
+  prepThreads: "2"
+  postThreads: "2"
+  numWorkers: "6"
+  maxPool: "40"
+  requestTimeoutSeconds: "0.39"
+  queueDepthLimit: "500"
+  batchWaitMs: "15"
+  baseLabels: "product,modifier"
+  cudaAllocConf: "expandable_segments:True"
+
+huggingface:
+  cacheDir: /var/cache/huggingface
+  tokenSecretName: ""
+  tokenSecretKey: HF_TOKEN
+
+extraEnv: []
+
+resources:
+  limits:
+    nvidia.com/gpu: 1
+  requests:
+    nvidia.com/gpu: 1
+    cpu: "1"
+    memory: 4Gi
+
+nodeSelector:
+  nvidia.com/gpu: "true"
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+affinity: {}
+
+probes:
+  startup:
+    path: /health
+    periodSeconds: 10
+    failureThreshold: 90
+  readiness:
+    path: /health
+    periodSeconds: 10
+    failureThreshold: 6
+  liveness:
+    path: /health
+    initialDelaySeconds: 60
+    periodSeconds: 30
+    failureThreshold: 3

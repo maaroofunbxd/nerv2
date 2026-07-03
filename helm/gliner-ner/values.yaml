@@ -87,7 +87,9 @@ resources:
     cpu: "1"
     memory: 4Gi
 
-nodeSelector: {}
+nodeSelector:
+  nvidia.com/gpu: 'true'
+
 tolerations:
   - key: nvidia.com/gpu
     operator: Exists
