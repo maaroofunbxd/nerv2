@@ -131,22 +131,22 @@ jobs:
         with:
           context: .
           file: Dockerfile.multi-lora-dev
-          # Change this to always true so Buildx exports the image somewhere
           push: ${{ steps.push_policy.outputs.enabled == 'true' }}
-          # 'load: true' forces Buildx to also dump the image into your local docker daemon
+          # Only load locally if we are NOT pushing
           load: ${{ steps.push_policy.outputs.enabled != 'true' }} 
           tags: |
-            gliner-dev:ci
-            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || '' }}
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || 'gliner-dev:ci' }}
             ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:sha-{2}-dev', env.ECR_REGISTRY, env.ECR_REPOSITORY, github.sha) || '' }}
           cache-from: type=gha,scope=gliner-dev
           cache-to: type=gha,mode=max,scope=gliner-dev
 
-      # If it pushed, we don't need to pull! We can just tag the local 'gliner-dev:ci' 
-      # target that BuildKit built during the process.
-      - name: Tag image locally for smoke test
+      # Since it was built right here, pulling it using buildx pulls it instantly 
+      # from the runner's local cache directly into the docker daemon (0 seconds network overhead)
+      - name: Load image locally from cache for smoke test
         if: steps.push_policy.outputs.enabled == 'true'
         run: |
+          docker buildx imagetools inspect ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.DEV_BUILD_TAG }}
+          docker pull ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.DEV_BUILD_TAG }}
           docker tag ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.DEV_BUILD_TAG }} gliner-dev:ci
 
       - name: Start container
