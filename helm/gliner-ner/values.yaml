@@ -55,7 +55,7 @@ adapter:
   # Local/smoke images bake in /app/synthetic_adapters; production should use a PVC mount.
   directory: /app/synthetic_adapters
   persistence:
-    enabled: true
+    enabled: false
     existingClaim: "boson-data"
     mountPath: /data/adapters
 

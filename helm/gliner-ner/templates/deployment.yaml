@@ -33,7 +33,6 @@ spec:
       {{- end }}
       containers:
         - name: gliner-ner
-          command: ["sleep","3600"]
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
