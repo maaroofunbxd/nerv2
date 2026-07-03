@@ -13,7 +13,7 @@
         "name": "check-pvc",
         "image": "busybox",
         "command": ["sh"],
-        "args": ["-c", "ls -la /mnt/adapters/gliner/ && sleep 3600"],
+        "args": ["-c", "mkdir -p /mnt/adapters/gliner && ls -la /mnt/adapters/gliner/ && sleep 3600"],
         "volumeMounts": [
           {
             "name": "adapter-volume",
