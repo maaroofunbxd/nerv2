@@ -1,7 +1,7 @@
 # GLiNER multi-LoRA GPU service (GET /tag, POST /ner, GET /health).
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-  tag: latest
+  tag: latest-dev
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -64,7 +64,7 @@ runtime:
   useCudaGraphs: "1"
   prepThreads: "2"
   postThreads: "2"
-  numWorkers: "6"
+  numWorkers: "1"
   maxPool: "40"
   requestTimeoutSeconds: "0.39"
   queueDepthLimit: "500"
@@ -87,8 +87,8 @@ resources:
     cpu: "1"
     memory: 4Gi
 
-nodeSelector:
-  nvidia.com/gpu: 'true'
+# nodeSelector:
+#   nvidia.com/gpu: 'true'
 
 tolerations:
   - key: nvidia.com/gpu
