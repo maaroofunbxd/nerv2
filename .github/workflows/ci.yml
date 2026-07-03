@@ -126,7 +126,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Cleaner, reliable tag construction using standard GitHub Actions conditional logic
+      # Keeps the exact same ECR_REPOSITORY ("gliner") but modifies the tags
       - name: Build and Push dev image
         uses: docker/build-push-action@v6
         with:
@@ -134,11 +134,17 @@ jobs:
           file: Dockerfile.multi-lora-dev
           push: ${{ steps.push_policy.outputs.enabled == 'true' }}
           tags: |
-            gliner-dev:ci
-            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || '' }}
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || 'gliner-dev:ci' }}
             ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:sha-{2}-dev', env.ECR_REGISTRY, env.ECR_REPOSITORY, github.sha) || '' }}
           cache-from: type=gha,scope=gliner-dev
           cache-to: type=gha,mode=max,scope=gliner-dev
+
+      # CRITICAL: If we pushed to ECR, we need to tag it locally as 'gliner-dev:ci' 
+      # so your subsequent smoke test step ('docker run') can still find it!
+      - name: Tag image locally for smoke test
+        if: steps.push_policy.outputs.enabled == 'true'
+        run: |
+          docker tag ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.DEV_BUILD_TAG }} gliner-dev:ci
 
       - name: Start container
         run: |
