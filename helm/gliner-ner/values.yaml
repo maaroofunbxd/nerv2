@@ -4,7 +4,8 @@ image:
   tag: latest-dev
   pullPolicy: IfNotPresent
 
-imagePullSecrets: []
+imagePullSecrets:
+ - name: aws-ecr-secret
 
 nameOverride: ""
 fullnameOverride: ""
