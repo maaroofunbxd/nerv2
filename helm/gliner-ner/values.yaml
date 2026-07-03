@@ -81,9 +81,9 @@ extraEnv: []
 
 resources:
   limits:
-    nvidia.com/gpu: 1
+    #nvidia.com/gpu: 1
   requests:
-    nvidia.com/gpu: 1
+    #nvidia.com/gpu: 1
     cpu: "1"
     memory: 4Gi
 
