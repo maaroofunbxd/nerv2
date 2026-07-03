@@ -85,7 +85,7 @@ resources:
   requests:
     #nvidia.com/gpu: 1
     cpu: "1"
-    memory: 4Gi
+    memory: 2Gi
 
 # nodeSelector:
 #   nvidia.com/gpu: 'true'
