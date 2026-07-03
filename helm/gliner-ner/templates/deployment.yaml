@@ -41,7 +41,7 @@ spec:
             - name: GLINER_MULTI_LORA_MODEL_ID
               value: {{ .Values.model.id | quote }}
             - name: GLINER_MULTI_LORA_ADAPTER_DIR
-              value: {{ if .Values.adapter.persistence.enabled }}{{ .Values.adapter.persistence.mountPath | quote }}{{ else }}{{ .Values.adapter.directory | quote }}{{ end }}
+              value: {{ if .Values.adapter.persistence.enabled }}{{ printf "%s/gliner" .Values.adapter.persistence.mountPath | quote }}{{ else }}{{ .Values.adapter.directory | quote }}{{ end }}
             - name: GLINER_MULTI_LORA_NUM_WORKERS
               value: {{ .Values.runtime.numWorkers | quote }}
             - name: GLINER_MULTI_LORA_MAX_POOL
