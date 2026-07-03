@@ -54,7 +54,7 @@ runtime:
   useCudaGraphs: "1"
   prepThreads: "2"
   postThreads: "2"
-  numWorkers: "6"
+  numWorkers: "1"
   maxPool: "40"
   requestTimeoutSeconds: "0.39"
   queueDepthLimit: "500"
