@@ -68,12 +68,18 @@ jobs:
 
   smoke-stub:
     name: Smoke (stub / CPU dev image)
+    needs: resolve-tags
     runs-on: ubuntu-latest
+    # CRITICAL: Explicitly bring these down to the job level to ensure they are available
+    env:
+      ECR_REGISTRY: ${{ secrets.US_EAST_1_ECR_URL }}
+      ECR_REPOSITORY: gliner
+      DEV_BUILD_TAG: ${{ needs.resolve-tags.outputs.base_tag }}-dev
+      PUSH_ON_PUSH_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PUSH_ON_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+      PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
 
       - name: Static sanity checks
         run: |
@@ -92,13 +98,45 @@ jobs:
             scripts/benchmark_gpu_pool.py
           bash -n scripts/smoke_multi_lora.sh
 
-      - name: Build dev image
+      - name: Dev registry push policy
+        id: push_policy
+        run: |
+          for f in PUSH_ON_PUSH_MAIN PUSH_ON_PULL_REQUEST PUSH_ON_WORKFLOW_DISPATCH; do
+            v="${!f:-}"
+            if [[ "$v" == "true" ]]; then
+              echo "enabled=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS Credentials via OIDC
+        if: steps.push_policy.outputs.enabled == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_GITHUB_OIDC_ROLE_ARN }}
+          aws-region: ${{ secrets.AWS_DEFAULT_REGION }}
+          audience: sts.amazonaws.com
+          role-session-name: github-dev-${{ github.run_id }}
+
+      - name: Login to Amazon ECR
+        if: steps.push_policy.outputs.enabled == 'true'
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Cleaner, reliable tag construction using standard GitHub Actions conditional logic
+      - name: Build and Push dev image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.multi-lora-dev
-          load: true
-          tags: gliner-dev:ci
+          push: ${{ steps.push_policy.outputs.enabled == 'true' }}
+          tags: |
+            gliner-dev:ci
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || '' }}
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:sha-{2}-dev', env.ECR_REGISTRY, env.ECR_REPOSITORY, github.sha) || '' }}
           cache-from: type=gha,scope=gliner-dev
           cache-to: type=gha,mode=max,scope=gliner-dev
 
@@ -114,6 +152,31 @@ jobs:
         run: |
           docker stop gliner-dev 2>/dev/null || true
           docker rm -f gliner-dev 2>/dev/null || true
+
+      - name: Authenticate to Google Cloud (GCR)
+        id: auth-gcp
+        if: steps.push_policy.outputs.enabled == 'true' && (env.GCP_PROJECT_ID)
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ env.GCR_SERVICE_KEY }}
+
+      - name: Push dev image to Google Container Registry
+        if: steps.auth-gcp.conclusion == 'success'
+        env:
+          TAG: ${{ env.DEV_BUILD_TAG }}
+          GCP_PROJECT_ID: ${{ env.GCP_PROJECT_ID }}
+          GCR_URL: ${{ env.GCR_URL }}
+          ECR_REGISTRY: ${{ env.ECR_REGISTRY }}
+          REPOSITORY: ${{ env.ECR_REPOSITORY }}
+        run: |
+          gcloud auth configure-docker -q
+          SRC="${ECR_REGISTRY}/${REPOSITORY}"
+          DST="${GCR_URL}/${GCP_PROJECT_ID}/${REPOSITORY}"
+          docker pull "$SRC:${TAG}"
+          docker tag "$SRC:${TAG}" "$DST:${TAG}"
+          docker push "$DST:${TAG}"
+          docker tag "$SRC:${TAG}" "$DST:sha-${GITHUB_SHA}-dev"
+          docker push "$DST:sha-${GITHUB_SHA}-dev"
 
   resolve-tags:
     runs-on: ubuntu-latest
