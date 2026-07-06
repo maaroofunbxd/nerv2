@@ -195,7 +195,7 @@ class GPUWorker(multiprocessing.Process):
             self.ready_queue.put({"error": f"Adapter dir missing: {adapter_dir}"})
             return
         for name in sorted(os.listdir(adapter_dir)):
-            final = os.path.join(adapter_dir, name, "final")
+            final = os.path.join(adapter_dir, name, "model", "lora_adapter")
             if os.path.isdir(final):
                 adapter_paths[name] = final
         all_names = sorted(adapter_paths.keys())

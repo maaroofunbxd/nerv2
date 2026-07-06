@@ -168,7 +168,7 @@ ADAPTER_LABELS: dict[str, list[str]] = {}
 try:
     if os.path.isdir(ADAPTER_DIR):
         for _name in sorted(os.listdir(ADAPTER_DIR)):
-            if os.path.isdir(os.path.join(ADAPTER_DIR, _name, "final")):
+            if os.path.isdir(os.path.join(ADAPTER_DIR, _name, "model", "lora_adapter")):
                 ADAPTER_LABELS[_name] = BASE_LABELS
 except Exception:
     pass
@@ -510,7 +510,7 @@ def initialize_runtime():
     if not os.path.isdir(ADAPTER_DIR):
         raise RuntimeError(f"ADAPTER_DIR '{ADAPTER_DIR}' does not exist")
     for name in sorted(os.listdir(ADAPTER_DIR)):
-        final = os.path.join(ADAPTER_DIR, name, "final")
+        final = os.path.join(ADAPTER_DIR, name, "model", "lora_adapter")
         if os.path.isdir(final):
             adapter_paths[name] = final
     if not adapter_paths:

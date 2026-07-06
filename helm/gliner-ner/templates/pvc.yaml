@@ -1,0 +1,24 @@
+{{- if false }}
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: local-boson-pv
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: /tmp/boson-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: boson-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+{{- end }}

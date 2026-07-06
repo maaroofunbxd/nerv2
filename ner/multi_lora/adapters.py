@@ -10,7 +10,7 @@ def discover_adapter_names(adapter_dir: str) -> list[str]:
         return []
     names: list[str] = []
     for name in sorted(os.listdir(adapter_dir)):
-        final = os.path.join(adapter_dir, name, "final")
+        final = os.path.join(adapter_dir, name, "model", "lora_adapter")
         if os.path.isdir(final):
             names.append(name)
     return names
