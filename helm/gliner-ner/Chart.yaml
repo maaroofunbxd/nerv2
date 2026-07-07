@@ -2,5 +2,5 @@ apiVersion: v2
 name: gliner-ner
 description: GLiNER multi-LoRA NER HTTP service (GET /tag, POST /ner, GET /health)
 type: application
-version: 0.2.0
+version: 0.2.1
 appVersion: "4.21-gliner"
