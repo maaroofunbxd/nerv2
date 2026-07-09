@@ -122,7 +122,7 @@ STALE_PURGE_MS    = max(50.0, REQUEST_TIMEOUT * 1000.0 - 40.0)
 BASE_LABELS: list[str] = _env_labels(
     "GLINER_MULTI_LORA_BASE_LABELS",
     "BASE_LABELS",
-    default=["product", "modifier"],
+    default=["product_type", "modifier"],
 )
 
 _HAS_COMPAT_NUM_WORKERS = (

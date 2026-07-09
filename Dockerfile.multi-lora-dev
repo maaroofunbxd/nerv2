@@ -15,7 +15,7 @@ ENV PATH="/app/.venv/bin:${PATH}"
 ENV NLTK_DATA=/app/.cache/nltk_data
 ENV PORT=8000
 ENV GLINER_MULTI_LORA_ADAPTER_DIR=/app/synthetic_adapters
-ENV GLINER_MULTI_LORA_BASE_LABELS=product,modifier
+ENV GLINER_MULTI_LORA_BASE_LABELS=product_type,modifier
 
 # Minimal HTTP + NLTK deps only (no ONNX / PyTorch / GPU wheels).
 RUN uv python install 3.12 \
