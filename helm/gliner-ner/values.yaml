@@ -70,7 +70,7 @@ runtime:
   requestTimeoutSeconds: "0.39"
   queueDepthLimit: "500"
   batchWaitMs: "15"
-  baseLabels: "product,modifier"
+  baseLabels: "product_type,modifier"
   cudaAllocConf: "expandable_segments:True"
 
 huggingface:

@@ -93,7 +93,7 @@ Response shape matches the ONNX `/tag` service:
   "data": {
     "query": "mango ice cream",
     "stemmedQuery": "mango ice cream",
-    "tags": [{"phrase": "mango", "label": "PRODUCT", "conf": 0.91}]
+    "tags": [{"phrase": "mango", "label": "PRODUCT_TYPE", "conf": 0.91}]
   },
   "diagnostics": {
     "executionTime": 42,
@@ -157,7 +157,7 @@ Main environment variables:
 - `GLINER_MULTI_LORA_REQUEST_TIMEOUT_S` (default `0.39`)
 - `GLINER_MULTI_LORA_QUEUE_DEPTH_LIMIT` (default `500`)
 - `GLINER_MULTI_LORA_BATCH_WAIT_MS` (default `15`)
-- `GLINER_MULTI_LORA_BASE_LABELS` (default `product,modifier`)
+- `GLINER_MULTI_LORA_BASE_LABELS` (default `product_type,modifier`)
 - `PYTORCH_CUDA_ALLOC_CONF` (default `expandable_segments:True`)
 - `HF_HOME` (default `/var/cache/huggingface`)
 - `HF_TOKEN` (optional; can be injected from a Kubernetes secret)
