@@ -26,9 +26,9 @@ async def gateway_router(request: Request):
     if not store_id:
         raise HTTPException(status_code=400, detail="Missing required 'store_id' field")
 
-# 1. Compute the exact same truncated name Helm generated
+    # 1. Compute the exact same lowercased, truncated name Helm generated
     raw_service_name = f"gliner-service-{store_id}"
-    safe_service_name = raw_service_name[:63].rstrip("-")
+    safe_service_name = raw_service_name.lower()[:63].rstrip("-")
 
     # 2. Target the clean service name inside the search namespace
     target_url = f"http://{safe_service_name}.search.svc.cluster.local:8000/v1/extract"
