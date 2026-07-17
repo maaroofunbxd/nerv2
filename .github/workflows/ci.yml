@@ -140,6 +140,20 @@ jobs:
           cache-from: type=gha,scope=gliner-dev
           cache-to: type=gha,mode=max,scope=gliner-dev
 
+      - name: Build and Push cpu image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: ${{ steps.push_policy.outputs.enabled == 'true' }}
+          # Only load locally if we are NOT pushing
+          load: ${{ steps.push_policy.outputs.enabled != 'true' }} 
+          tags: |
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.DEV_BUILD_TAG) || 'gliner-dev:ci' }}
+            ${{ steps.push_policy.outputs.enabled == 'true' && format('{0}/{1}:sha-{2}-dev', env.ECR_REGISTRY, env.ECR_REPOSITORY, github.sha) || '' }}
+          cache-from: type=gha,scope=gliner-dev
+          cache-to: type=gha,mode=max,scope=gliner-dev
+
       # Since it was built right here, pulling it using buildx pulls it instantly 
       # from the runner's local cache directly into the docker daemon (0 seconds network overhead)
       - name: Load image locally from cache for smoke test
