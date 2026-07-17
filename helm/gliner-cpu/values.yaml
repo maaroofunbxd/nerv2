@@ -2,7 +2,7 @@
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
   tag: PR_maaroofunbxd_onnxtesting-dev
-  pullPolicy: IfNotPresent
+  pullPolicy: Always
 
 modelBaseDir: "/mnt/models/onnx"
 pvcClaimName: "boson-data"
