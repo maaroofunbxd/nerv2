@@ -1,0 +1,21 @@
+# Global settings shared across all pods
+image:
+  repository: your-registry/gliner-onnx-service
+  tag: v1.0
+  pullPolicy: IfNotPresent
+
+modelBaseDir: "/mnt/models/onnx"
+pvcClaimName: "aws-efs-models-pvc"
+
+# Define your individual store models here
+stores:
+  - id: "562717"
+    cpuRequest: "0.5"
+    cpuLimit: "1.0"
+    memRequest: "1Gi"
+    memLimit: "2Gi"
+  - id: "702981"
+    cpuRequest: "0.5"
+    cpuLimit: "1.0"
+    memRequest: "1Gi"
+    memLimit: "2Gi"
