@@ -13,7 +13,21 @@ app = FastAPI()
 
 STORE_ID = os.getenv("STORE_ID", "default")
 MODEL_BASE_DIR = os.getenv("MODEL_BASE_DIR", "/mnt/models")
-model_path = os.path.join(MODEL_BASE_DIR, f"store_{STORE_ID}")
+
+# 1. Dynamically scan the /mnt/models directory to find the folder matching your store ID
+try:
+    all_folders = os.listdir(MODEL_BASE_DIR)
+    # Finds the folder that ends with or contains your specific store ID (e.g., '562717')
+    target_folder = next((f for f in all_folders if f"store{STORE_ID}" in f), None)
+    
+    if target_folder:
+        # Point directly to the nested model/onnx folder inside it
+        model_path = os.path.join(MODEL_BASE_DIR, target_folder, "model", "onnx")
+    else:
+        # Fallback to a guessed path if the directory scan fails
+        model_path = os.path.join(MODEL_BASE_DIR, f"gliner/ss-unbxd-aapac-prod-live-dmart-multi-store{STORE_ID}44729216/model/onnx")
+except Exception:
+    model_path = os.path.join(MODEL_BASE_DIR, f"gliner/ss-unbxd-aapac-prod-live-dmart-multi-store{STORE_ID}44729216/model/onnx")
 
 print(f"📦 Starting Model Worker for Store: {STORE_ID}")
 print(f"📥 Attempting to load ONNX model from: {model_path}")

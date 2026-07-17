@@ -9,12 +9,12 @@ pvcClaimName: "boson-data"
 
 # Define your individual store models here
 stores:
-  - id: "562717"
+  - id: "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216"
     cpuRequest: "0.5"
     cpuLimit: "1.0"
     memRequest: "1Gi"
     memLimit: "2Gi"
-  - id: "702981"
+  - id: "ss-unbxd-aapac-Prod-dealshare66031755675302"
     cpuRequest: "0.5"
     cpuLimit: "1.0"
     memRequest: "1Gi"
