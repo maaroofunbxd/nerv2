@@ -1,27 +1,78 @@
-FROM python:3.10-slim
+# GPU multi-LoRA production image (PyTorch + vLLM SGMV ops + gliner2).
+FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV TZ=Etc/UTC
+ENV PIP_NO_CACHE_DIR=1
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Standard CUDA runtime paths for GPU workloads.
+ENV CUDA_HOME=/usr/local/cuda
+ENV PATH=${CUDA_HOME}/bin:${PATH}
+ENV LD_LIBRARY_PATH=${CUDA_HOME}/lib64:${LD_LIBRARY_PATH}
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
 WORKDIR /app
 
-# Install native system dependencies needed for ONNX & general web stack
+# nvidia/cuda runtime images ship without Python, pip, or CUDA dev headers.
+# Triton (vLLM SGMV) JIT-compiles kernels on first inference and needs gcc + libcuda stubs.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
+    software-properties-common \
+    ca-certificates \
+    curl \
+    gcc \
+    g++ \
+    cuda-nvcc-12-1 \
+    cuda-cudart-dev-12-1 \
+    && add-apt-repository -y ppa:deadsnakes/ppa \
+    && apt-get update && apt-get install -y --no-install-recommends \
+    python3.12 \
+    python3.12-dev \
+    python3.12-venv \
+    && curl -sS https://bootstrap.pypa.io/get-pip.py | python3.12 \
+    && update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.12 1 \
+    && ln -sf /usr/bin/python3.12 /usr/bin/python \
+    && ln -sf /usr/local/cuda/lib64/stubs/libcuda.so /usr/lib/x86_64-linux-gnu/libcuda.so \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# Install your optimized python dependencies
-RUN pip install --no-cache-dir \
-    fastapi==0.110.0 \
-    uvicorn[standard]==0.28.0 \
-    pydantic==2.6.4 \
-    httpx==0.27.0 \
-    numpy==1.26.4 \
-    onnxruntime==1.17.1 \
-    gliner2-onnx==0.1.0
+# Single pip layer: vLLM pulls CUDA PyTorch + nvidia-* wheels (no separate cudnn install).
+# Purge caches in the same layer to limit peak disk during CI builds.
+RUN python3 -m pip install --upgrade pip \
+ && python3 -m pip install \
+    vllm==0.11.0 \
+    gliner2==1.3.1 \
+    fastapi \
+    "uvicorn[standard]" \
+    pydantic \
+    uvloop \
+    peft \
+    nltk \
+ && python3 -c "\
+import torch; \
+import vllm; \
+assert torch.version.cuda, 'PyTorch is CPU-only — expected CUDA build'; \
+print(f'PyTorch: {torch.__version__}, CUDA: {torch.version.cuda}'); \
+print(f'vLLM: {vllm.__version__}')" \
+ && rm -rf /root/.cache /tmp/pip-*
 
-# Copy application codes
-COPY gateway.py app.py ./
+COPY ner ./ner
+COPY gliner_multi_lora_server.py ./
+COPY gliner_multi_lora_server_v2.py ./
+COPY synthetic_adapters ./synthetic_adapters
 
-# Expose web service port
+ENV NLTK_DATA=/app/.cache/nltk_data
+RUN python3 -m nltk.downloader -d /app/.cache/nltk_data punkt punkt_tab wordnet omw-1.4
+
+ENV PORT=8000
+ENV HF_HOME=/var/cache/huggingface
+ENV GLINER_MULTI_LORA_ADAPTER_DIR=/app/synthetic_adapters
+ENV GLINER_MULTI_LORA_MODEL_ID=fastino/gliner2-multi-v1
+ENV GLINER_MULTI_LORA_BASE_LABELS=product_type,modifier
+ENV CC=gcc
+ENV LIBRARY_PATH=/usr/local/cuda/lib64/stubs:${LIBRARY_PATH}
+ENV PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
 EXPOSE 8000
 
-# By default, default to launching the Model Worker (Helm will override this for the gateway)
-CMD ["python", "app.py"]
+CMD ["python", "gliner_multi_lora_server.py"]
