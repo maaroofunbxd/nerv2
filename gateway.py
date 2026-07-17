@@ -26,8 +26,12 @@ async def gateway_router(request: Request):
     if not store_id:
         raise HTTPException(status_code=400, detail="Missing required 'store_id' field")
 
-    # Dynamic internal cluster routing using the K8s DNS name we created
-    target_url = f"http://gliner-service-{store_id}.search.svc.cluster.local:8000/v1/extract"
+# 1. Compute the exact same truncated name Helm generated
+    raw_service_name = f"gliner-service-{store_id}"
+    safe_service_name = raw_service_name[:63].rstrip("-")
+
+    # 2. Target the clean service name inside the search namespace
+    target_url = f"http://{safe_service_name}.search.svc.cluster.local:8000/v1/extract"
 
     client: httpx.AsyncClient = request.app.state.client
     try:

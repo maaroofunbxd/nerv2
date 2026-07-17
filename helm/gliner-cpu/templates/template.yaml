@@ -46,11 +46,14 @@ spec:
 
 # ----------------- 2. DYNAMIC MODEL WORKERS LOOP -----------------
 {{- range .Values.stores }}
+{{- /* Generate safe strings that never exceed the 63-character K8s limit */ -}}
+{{- $deployName := printf "gliner-store-%s" .id | trunc 63 | trimSuffix "-" -}}
+{{- $svcName    := printf "gliner-service-%s" .id | trunc 63 | trimSuffix "-" -}}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: gliner-store-{{ .id }}
+  name: {{ $deployName }}
   namespace: search
   labels:
     app: gliner-engine
@@ -59,11 +62,11 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      app: gliner-store-{{ .id }}
+      app: {{ $deployName }}
   template:
     metadata:
       labels:
-        app: gliner-store-{{ .id }}
+        app: {{ $deployName }}
     spec:
       containers:
       - name: inference-api
@@ -92,11 +95,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: gliner-service-{{ .id }}
+  name: {{ $svcName }}
   namespace: search
 spec:
   selector:
-    app: gliner-store-{{ .id }}
+    app: {{ $deployName }}
   ports:
   - protocol: TCP
     port: 8000
