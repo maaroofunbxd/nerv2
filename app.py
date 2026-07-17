@@ -18,7 +18,7 @@ MODEL_BASE_DIR = os.getenv("MODEL_BASE_DIR", "/mnt/models")
 try:
     all_folders = os.listdir(MODEL_BASE_DIR)
     # Finds the folder that ends with or contains your specific store ID (e.g., '562717')
-    target_folder = next((f for f in all_folders if f"store{STORE_ID}" in f), None)
+    target_folder = next((f for f in all_folders if f"{STORE_ID}" in f), None)
     
     if target_folder:
         # Point directly to the nested model/onnx folder inside it
