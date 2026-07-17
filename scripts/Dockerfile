@@ -1,0 +1,27 @@
+FROM python:3.10-slim
+
+WORKDIR /app
+
+# Install native system dependencies needed for ONNX & general web stack
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install your optimized python dependencies
+RUN pip install --no-cache-dir \
+    fastapi==0.110.0 \
+    uvicorn[standard]==0.28.0 \
+    pydantic==2.6.4 \
+    httpx==0.27.0 \
+    numpy==1.26.4 \
+    onnxruntime==1.17.1 \
+    gliner2-onnx==0.1.0
+
+# Copy application codes
+COPY gateway.py app.py ./
+
+# Expose web service port
+EXPOSE 8000
+
+# By default, default to launching the Model Worker (Helm will override this for the gateway)
+CMD ["python", "app.py"]

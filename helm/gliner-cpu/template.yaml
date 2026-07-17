@@ -1,0 +1,104 @@
+# ----------------- 1. THE CENTRAL GATEWAY DEPLOYMENT -----------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gliner-gateway
+  namespace: default
+  labels:
+    app: gliner-gateway
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gliner-gateway
+  template:
+    metadata:
+      labels:
+        app: gliner-gateway
+    spec:
+      containers:
+      - name: gateway-api
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        command: ["python", "gateway.py"] # We override the CMD to run the Gateway code
+        ports:
+        - containerPort: 8000
+        resources:
+          limits:
+            cpu: "0.5"
+            memory: 512Mi
+          requests:
+            cpu: "0.2"
+            memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gliner-gateway-service
+  namespace: default
+spec:
+  selector:
+    app: gliner-gateway
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8000
+
+# ----------------- 2. DYNAMIC MODEL WORKERS LOOP -----------------
+{{- range .Values.stores }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gliner-store-{{ .id }}
+  namespace: default
+  labels:
+    app: gliner-engine
+    store-id: "{{ .id }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gliner-store-{{ .id }}
+  template:
+    metadata:
+      labels:
+        app: gliner-store-{{ .id }}
+    spec:
+      containers:
+      - name: inference-api
+        image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+        imagePullPolicy: {{ $.Values.image.pullPolicy }}
+        env:
+        - name: STORE_ID
+          value: "{{ .id }}"
+        - name: MODEL_BASE_DIR
+          value: "{{ $.Values.modelBaseDir }}"
+        resources:
+          limits:
+            cpu: "{{ .cpuLimit }}"
+            memory: "{{ .memLimit }}"
+          requests:
+            cpu: "{{ .cpuRequest }}"
+            memory: "{{ .memRequest }}"
+        volumeMounts:
+        - name: central-model-storage
+          mountPath: /mnt/models
+      volumes:
+      - name: central-model-storage
+        persistentVolumeClaim:
+          claimName: {{ $.Values.pvcClaimName }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gliner-service-{{ .id }}
+  namespace: default
+spec:
+  selector:
+    app: gliner-store-{{ .id }}
+  ports:
+  - protocol: TCP
+    port: 8000
+    targetPort: 8000
+{{- end }}
