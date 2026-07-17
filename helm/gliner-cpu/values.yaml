@@ -1,11 +1,11 @@
 # Global settings shared across all pods
 image:
-  repository: your-registry/gliner-onnx-service
-  tag: v1.0
+  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+  tag: PR_maaroofunbxd_onnxtesting-dev
   pullPolicy: IfNotPresent
 
 modelBaseDir: "/mnt/models/onnx"
-pvcClaimName: "aws-efs-models-pvc"
+pvcClaimName: "boson-data"
 
 # Define your individual store models here
 stores:
