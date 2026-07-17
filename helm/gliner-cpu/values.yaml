@@ -4,7 +4,7 @@ image:
   tag: PR_maaroofunbxd_onnxtesting-dev
   pullPolicy: Always
 
-modelBaseDir: "/mnt/models/onnx"
+modelBaseDir: "/mnt/models"
 pvcClaimName: "boson-data"
 
 # Define your individual store models here
