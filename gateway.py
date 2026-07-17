@@ -31,8 +31,11 @@ async def gateway_router(request: Request):
 
     client: httpx.AsyncClient = request.app.state.client
     try:
-        # Strip the host header to let HTTPX compute the target host automatically
-        headers = [(k, v) for k, v in request.headers.raw if k.lower() != b'host']
+        # Strip host AND content-length headers so HTTPX can compute them properly
+        headers = [
+            (k, v) for k, v in request.headers.raw 
+            if k.lower() != b'host' and k.lower() != b'content-length'
+        ]
         
         # Proxy request over the high-speed internal cluster network
         response = await client.post(target_url, json=body_json, headers=headers)
