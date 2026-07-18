@@ -13,7 +13,7 @@ stores:
     cpuRequest: "0.5"
     cpuLimit: "1.0"
     memRequest: "1Gi"
-    memLimit: "2Gi"
+    memLimit: "3Gi"
   - id: "ss-unbxd-aapac-Prod-dealshare66031755675302"
     cpuRequest: "0.5"
     cpuLimit: "1.0"
