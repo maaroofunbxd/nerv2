@@ -1,65 +1,77 @@
 import os
 import uvicorn
 import httpx
-from fastapi import FastAPI, Request, HTTPException
+from fastapi import FastAPI, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from contextlib import asynccontextmanager
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Set up a high-performance HTTP connection pool
-    limits = httpx.Limits(max_keepalive_connections=100, max_connections=500)
-    app.state.client = httpx.AsyncClient(limits=limits, timeout=10.0)
+    # High-throughput connection pool tuned for high RPS
+    limits = httpx.Limits(
+        max_keepalive_connections=2000, 
+        max_connections=5000,
+        keepalive_expiry=30.0
+    )
+    app.state.client = httpx.AsyncClient(
+        limits=limits, 
+        timeout=httpx.Timeout(10.0, connect=2.0)
+    )
     yield
     await app.state.client.aclose()
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(title="GLiNER Gateway", lifespan=lifespan)
 
-@app.post("/v1/extract")
-async def gateway_router(request: Request):
-    try:
-        body_json = await request.json()
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+@app.get("/healthz")
+async def health_check():
+    return {"status": "ok"}
 
-    store_id = body_json.get("store_id")
-    if not store_id:
-        raise HTTPException(status_code=400, detail="Missing required 'store_id' field in payload")
-
-    # 1. Replicate exact name generation:
-    # Lowercase -> Prefix with 'gliner-svc-' -> Truncate at 63 chars -> Strip trailing hyphens
-    raw_service_name = f"gliner-svc-{store_id.lower()}"
-    safe_service_name = raw_service_name[:63].rstrip("-")
-
-    # 2. Target the worker service inside the search namespace
-    target_url = f"http://{safe_service_name}.search.svc.cluster.local:8000/v1/extract"
+@app.api_route("/tag", methods=["GET", "POST"])
+async def gateway_router(
+    request: Request,
+    adapter: str = Query(..., description="Target Store ID (Mandatory)") # Enforces requirement
+):
+    # 1. Derive K8s Service Name from adapter
+    safe_service_name = f"gliner-svc-{adapter.lower()}"[:63].rstrip("-")
+    
+    # 2. Preserve full query string (?q=sona&adapter=...)
+    query_string = str(request.url.query)
+    target_url = f"http://{safe_service_name}.search.svc.cluster.local:8000/tag?{query_string}"
 
     client: httpx.AsyncClient = request.app.state.client
     try:
-        # Strip host and content-length so httpx re-computes them cleanly
+        # Strip hop-by-hop headers
         headers = {
             k: v for k, v in request.headers.items() 
             if k.lower() not in ("host", "content-length")
         }
-        
-        # Forward request to store model worker
-        response = await client.post(target_url, json=body_json, headers=headers)
+
+        # Stream request payload directly if method is POST
+        req_content = request.stream() if request.method in ("POST", "PUT") else None
+
+        response = await client.request(
+            method=request.method,
+            url=target_url,
+            content=req_content,
+            headers=headers
+        )
         
         return StreamingResponse(
-            response.aiter_bytes(),
+            response.aiter_bytes(chunk_size=65536),
             status_code=response.status_code,
             media_type=response.headers.get("content-type", "application/json")
         )
     except httpx.ConnectError:
         raise HTTPException(
-            status_code=404, 
-            detail=f"Store model worker '{safe_service_name}' is unreachable or still starting up."
+            status_code=502, 
+            detail=f"Store worker '{safe_service_name}' is unreachable."
         )
     except httpx.TimeoutException:
         raise HTTPException(
             status_code=504, 
-            detail="The underlying store model worker timed out processing your request."
+            detail="Store worker request timed out."
         )
 
 if __name__ == "__main__":
-    uvicorn.run("gateway:app", host="0.0.0.0", port=8000, workers=2)
+    workers = int(os.getenv("WEB_CONCURRENCY", "4"))
+    uvicorn.run("gateway:app", host="0.0.0.0", port=8000, workers=workers)

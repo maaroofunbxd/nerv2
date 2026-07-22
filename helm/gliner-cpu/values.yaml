@@ -1,4 +1,4 @@
-# Global settings shared across all pods
+# Global settings shared across all worker pods
 image:
   repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
   tag: PR_maaroofunbxd_onnxtesting-dev
@@ -6,6 +6,22 @@ image:
 
 modelBaseDir: "/mnt/models"
 pvcClaimName: "boson-data"
+
+# Gateway Configuration (Single proxy layer in front of workers)
+gateway:
+  replicaCount: 2
+  workers: 4
+  image:
+    repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
+    tag: PR_maaroofunbxd_onnxtesting-dev # Set your gateway tag here if different
+    pullPolicy: Always
+  resources:
+    requests:
+      cpu: "1.0"
+      memory: "512Mi"
+    limits:
+      cpu: "2.0"
+      memory: "1Gi"
 
 # Define your individual store models here
 stores:

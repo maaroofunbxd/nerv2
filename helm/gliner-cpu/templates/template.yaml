@@ -7,7 +7,7 @@ metadata:
   labels:
     app: gliner-gateway
 spec:
-  replicas: 2
+  replicas: {{ .Values.gateway.replicaCount | default 2 }}
   selector:
     matchLabels:
       app: gliner-gateway
@@ -17,66 +17,28 @@ spec:
         app: gliner-gateway
     spec:
       containers:
-      - name: gateway-api
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-        imagePullPolicy: {{ .Values.image.pullPolicy }}
-        command: ["python", "gateway.py"] # We override the CMD to run the Gateway code
-        ports:
-        - containerPort: 8000
-        resources:
-          limits:
-            cpu: "0.5"
-            memory: 512Mi
-          requests:
-            cpu: "0.2"
-            memory: 256Mi
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: gliner-gateway-service
-  namespace: search
-spec:
-  selector:
-    app: gliner-gateway
-  ports:
-  - protocol: TCP
-    port: 80
-    targetPort: 8000
-
-# ----------------- 2. DYNAMIC MODEL WORKERS LOOP -----------------
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: gliner-gateway
-  namespace: search
-  labels:
-    app: gliner-gateway
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: gliner-gateway
-  template:
-    metadata:
-      labels:
-        app: gliner-gateway
-    spec:
-      containers:
-      - name: gateway-api
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-        imagePullPolicy: {{ .Values.image.pullPolicy }}
+      - name: gateway
+        image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
+        imagePullPolicy: {{ .Values.gateway.image.pullPolicy | default "IfNotPresent" }}
         command: ["python", "gateway.py"]
         ports:
         - containerPort: 8000
+        env:
+        - name: WEB_CONCURRENCY
+          value: "{{ .Values.gateway.workers | default 4 }}"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 10
         resources:
           limits:
-            cpu: "0.5"
-            memory: 512Mi
+            cpu: {{ .Values.gateway.resources.limits.cpu | default "2.0" | quote }}
+            memory: {{ .Values.gateway.resources.limits.memory | default "1Gi" | quote }}
           requests:
-            cpu: "0.2"
-            memory: 256Mi
-
+            cpu: {{ .Values.gateway.resources.requests.cpu | default "1.0" | quote }}
+            memory: {{ .Values.gateway.resources.requests.memory | default "512Mi" | quote }}
 ---
 apiVersion: v1
 kind: Service
@@ -90,3 +52,24 @@ spec:
   - protocol: TCP
     port: 80
     targetPort: 8000
+---
+# 💡 THE SINGLE INGRESS FOR YOUR CLUSTER
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: gliner-gateway-ingress
+#   namespace: search
+#   annotations:
+#     kubernetes.io/ingress.class: "nginx"
+# spec:
+#   rules:
+#   - host: "gliner.prod.ap-southeast-1.infra"
+#     http:
+#       paths:
+#       - path: /
+#         pathType: Prefix
+#         backend:
+#           service:
+#             name: gliner-gateway-service
+#             port:
+#               number: 80

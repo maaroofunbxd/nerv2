@@ -1,5 +1,5 @@
 {{- range .Values.stores }}
-{{- $rawStore := .id | lower -}}
+{{- $rawStore   := .id | lower -}}
 {{- $deployName := printf "gliner-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
 {{- $svcName    := printf "gliner-svc-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
 ---
@@ -10,9 +10,9 @@ metadata:
   namespace: search
   labels:
     app: {{ $deployName }}
-    store-id: "{{ .id }}"
+    store-id: {{ .id | quote }}
 spec:
-  replicas: 1
+  replicas: {{ .replicas | default 1 }}
   selector:
     matchLabels:
       app: {{ $deployName }}
@@ -20,43 +20,55 @@ spec:
     metadata:
       labels:
         app: {{ $deployName }}
+        store-id: {{ .id | quote }}
     spec:
       containers:
-      - name: inference-api
+      - name: worker
         image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
-        imagePullPolicy: {{ $.Values.image.pullPolicy }}
+        imagePullPolicy: {{ $.Values.image.pullPolicy | default "IfNotPresent" }}
+        command: ["python", "app.py"]
+        ports:
+        - containerPort: 8000
         env:
-        - name: PYTHONUNBUFFERED
-          value: "1"
         - name: STORE_ID
-          value: "{{ .id }}"
+          value: {{ .id | quote }}
         - name: MODEL_BASE_DIR
-          value: "{{ $.Values.modelBaseDir }}"
+          value: "/mnt/models"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          initialDelaySeconds: 15
+          periodSeconds: 10
         resources:
           limits:
-            cpu: "{{ .cpuLimit }}"
-            memory: "{{ .memLimit }}"
+            cpu: {{ .cpuLimit | default "1.0" | quote }}
+            memory: {{ .memoryLimit | default "2Gi" | quote }}
           requests:
-            cpu: "{{ .cpuRequest }}"
-            memory: "{{ .memRequest }}"
+            cpu: {{ .cpuRequest | default "0.5" | quote }}
+            memory: {{ .memoryRequest | default "1Gi" | quote }}
         volumeMounts:
-        - name: central-model-storage
+        - name: model-storage
           mountPath: /mnt/models
+          readOnly: true
       volumes:
-      - name: central-model-storage
+      - name: model-storage
         persistentVolumeClaim:
-          claimName: {{ $.Values.pvcClaimName }}
+          claimName: {{ $.Values.pvcName | default "gliner-models-pvc" }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ $svcName }}
   namespace: search
+  labels:
+    app: {{ $deployName }}
 spec:
+  type: ClusterIP
   selector:
     app: {{ $deployName }}
   ports:
   - protocol: TCP
     port: 8000
     targetPort: 8000
-{{ end }}
+{{- end }}
