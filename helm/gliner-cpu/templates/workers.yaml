@@ -1,0 +1,62 @@
+{{- range .Values.stores }}
+{{- $rawStore := .id | lower -}}
+{{- $deployName := printf "gliner-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
+{{- $svcName    := printf "gliner-svc-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $deployName }}
+  namespace: search
+  labels:
+    app: {{ $deployName }}
+    store-id: "{{ .id }}"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ $deployName }}
+  template:
+    metadata:
+      labels:
+        app: {{ $deployName }}
+    spec:
+      containers:
+      - name: inference-api
+        image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+        imagePullPolicy: {{ $.Values.image.pullPolicy }}
+        env:
+        - name: PYTHONUNBUFFERED
+          value: "1"
+        - name: STORE_ID
+          value: "{{ .id }}"
+        - name: MODEL_BASE_DIR
+          value: "{{ $.Values.modelBaseDir }}"
+        resources:
+          limits:
+            cpu: "{{ .cpuLimit }}"
+            memory: "{{ .memLimit }}"
+          requests:
+            cpu: "{{ .cpuRequest }}"
+            memory: "{{ .memRequest }}"
+        volumeMounts:
+        - name: central-model-storage
+          mountPath: /mnt/models
+      volumes:
+      - name: central-model-storage
+        persistentVolumeClaim:
+          claimName: {{ $.Values.pvcClaimName }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svcName }}
+  namespace: search
+spec:
+  selector:
+    app: {{ $deployName }}
+  ports:
+  - protocol: TCP
+    port: 8000
+    targetPort: 8000
+{{ end }}
