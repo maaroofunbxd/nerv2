@@ -46,8 +46,8 @@ spec:
 
 # ----------------- 2. DYNAMIC MODEL WORKERS LOOP -----------------
 {{- range .Values.stores }}
-{{- /* Use adler32/sha256 hashing to guarantee unique names within Kubernetes 63-char limits */ -}}
 {{- $rawStore := .id | lower -}}
+{{- /* Use short prefixes so names never get clipped awkward mid-string */ -}}
 {{- $deployName := printf "gliner-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
 {{- $svcName    := printf "gliner-svc-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
 ---
@@ -83,9 +83,7 @@ spec:
         resources:
           limits:
             cpu: "{{ .cpuLimit }}"
-            {{- if .memLimit }}
             memory: "{{ .memLimit }}"
-            {{- end }}
           requests:
             cpu: "{{ .cpuRequest }}"
             memory: "{{ .memRequest }}"
