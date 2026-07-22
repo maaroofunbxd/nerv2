@@ -26,23 +26,23 @@ async def gateway_router(request: Request):
     if not store_id:
         raise HTTPException(status_code=400, detail="Missing required 'store_id' field in payload")
 
-    # 1. Compute the exact same lowercased, truncated service name as Helm
-    # Using 'gliner-svc-' to fit within Kubernetes 63-char DNS limits
-    raw_service_name = f"gliner-svc-{store_id}"
-    safe_service_name = raw_service_name.lower()[:63].rstrip("-")
+    # 1. Replicate exact name generation:
+    # Lowercase -> Prefix with 'gliner-svc-' -> Truncate at 63 chars -> Strip trailing hyphens
+    raw_service_name = f"gliner-svc-{store_id.lower()}"
+    safe_service_name = raw_service_name[:63].rstrip("-")
 
     # 2. Target the worker service inside the search namespace
     target_url = f"http://{safe_service_name}.search.svc.cluster.local:8000/v1/extract"
 
     client: httpx.AsyncClient = request.app.state.client
     try:
-        # Exclude host/content-length so httpx re-computes them correctly for downstream
+        # Strip host and content-length so httpx re-computes them cleanly
         headers = {
             k: v for k, v in request.headers.items() 
             if k.lower() not in ("host", "content-length")
         }
         
-        # Proxy request to the store-specific model worker
+        # Forward request to store model worker
         response = await client.post(target_url, json=body_json, headers=headers)
         
         return StreamingResponse(
@@ -53,7 +53,7 @@ async def gateway_router(request: Request):
     except httpx.ConnectError:
         raise HTTPException(
             status_code=404, 
-            detail=f"Store model worker '{safe_service_name}' is not reachable or still starting up."
+            detail=f"Store model worker '{safe_service_name}' is unreachable or still starting up."
         )
     except httpx.TimeoutException:
         raise HTTPException(
