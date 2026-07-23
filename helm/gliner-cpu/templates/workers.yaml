@@ -25,7 +25,7 @@ spec:
       containers:
       - name: worker
         image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
-        imagePullPolicy: {{ $.Values.image.pullPolicy | default "IfNotPresent" }}
+        imagePullPolicy: {{ $.Values.image.pullPolicy | default "Always" }}
         command: ["python", "app.py"]
         ports:
         - containerPort: 8000
@@ -33,28 +33,22 @@ spec:
         - name: STORE_ID
           value: {{ .id | quote }}
         - name: MODEL_BASE_DIR
-          value: "/mnt/models"
-        livenessProbe:
-          httpGet:
-            path: /healthz
-            port: 8000
-          initialDelaySeconds: 15
-          periodSeconds: 10
+          value: {{ $.Values.modelBaseDir | default "/mnt/models" | quote }}
         resources:
           limits:
             cpu: {{ .cpuLimit | default "1.0" | quote }}
-            memory: {{ .memoryLimit | default "2Gi" | quote }}
+            memory: {{ .memLimit | default "2Gi" | quote }}
           requests:
             cpu: {{ .cpuRequest | default "0.5" | quote }}
-            memory: {{ .memoryRequest | default "1Gi" | quote }}
+            memory: {{ .memRequest | default "1Gi" | quote }}
         volumeMounts:
         - name: model-storage
-          mountPath: /mnt/models
+          mountPath: {{ $.Values.modelBaseDir | default "/mnt/models" | quote }}
           readOnly: true
       volumes:
       - name: model-storage
         persistentVolumeClaim:
-          claimName: {{ $.Values.pvcName | default "boson-data" }}
+          claimName: {{ $.Values.pvcClaimName | quote }}
 ---
 apiVersion: v1
 kind: Service
