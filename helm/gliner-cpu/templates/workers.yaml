@@ -54,7 +54,7 @@ spec:
       volumes:
       - name: model-storage
         persistentVolumeClaim:
-          claimName: {{ $.Values.pvcName | default "gliner-models-pvc" }}
+          claimName: {{ $.Values.pvcName | default "boson-data" }}
 ---
 apiVersion: v1
 kind: Service
