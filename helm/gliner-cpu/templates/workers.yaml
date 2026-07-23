@@ -49,6 +49,7 @@ spec:
       - name: model-storage
         persistentVolumeClaim:
           claimName: {{ $.Values.pvcClaimName | quote }}
+
 ---
 apiVersion: v1
 kind: Service
@@ -65,4 +66,5 @@ spec:
   - protocol: TCP
     port: 8000
     targetPort: 8000
-{{- end }}
+
+{{ end }}
