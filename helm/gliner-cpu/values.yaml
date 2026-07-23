@@ -26,9 +26,9 @@ gateway:
 # Define your individual store models here
 stores:
   - id: "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216"
-    cpuRequest: "2.0"
-    cpuLimit: "2.0"
-    memRequest: "1Gi"
+    cpuRequest: "4.0"
+    cpuLimit: "4.0"
+    memRequest: "2Gi"
     memLimit: "5Gi"
   - id: "ss-unbxd-aapac-Prod-dealshare66031755675302"
     cpuRequest: "0.5"

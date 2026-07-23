@@ -10,7 +10,7 @@ from gliner2_onnx import GLiNER2ONNXRuntime
 # 1. Threading & Execution Optimizations
 # -----------------------------------------------------------------------------
 # Default to 2 cores for OpenMP parallel processing unless overridden by K8s limits
-INTRA_OP_THREADS = int(os.getenv("ORT_INTRA_OP_NUM_THREADS", "2"))
+INTRA_OP_THREADS = int(os.getenv("ORT_INTRA_OP_NUM_THREADS", "4"))
 INTER_OP_THREADS = int(os.getenv("ORT_INTER_OP_NUM_THREADS", "1"))
 
 os.environ["ORT_INTRA_OP_NUM_THREADS"] = str(INTRA_OP_THREADS)
