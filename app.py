@@ -1,13 +1,39 @@
 import os
 import uvicorn
+import onnxruntime as ort
 from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel
 from typing import List, Optional, Any, Dict
 from gliner2_onnx import GLiNER2ONNXRuntime
 
-# 1. Thread optimizations for single-core physical EPYC nodes
-os.environ["ORT_INTRA_OP_NUM_THREADS"] = "1"
-os.environ["ORT_INTER_OP_NUM_THREADS"] = "1"
+# -----------------------------------------------------------------------------
+# 1. Threading & Execution Optimizations
+# -----------------------------------------------------------------------------
+# Default to 2 cores for OpenMP parallel processing unless overridden by K8s limits
+INTRA_OP_THREADS = int(os.getenv("ORT_INTRA_OP_NUM_THREADS", "2"))
+INTER_OP_THREADS = int(os.getenv("ORT_INTER_OP_NUM_THREADS", "1"))
+
+os.environ["ORT_INTRA_OP_NUM_THREADS"] = str(INTRA_OP_THREADS)
+os.environ["ORT_INTER_OP_NUM_THREADS"] = str(INTER_OP_THREADS)
+
+# Build custom ONNX SessionOptions
+session_options = ort.SessionOptions()
+session_options.intra_op_num_threads = INTRA_OP_THREADS
+session_options.inter_op_num_threads = INTER_OP_THREADS
+session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+# Configure Providers with execution strategy (OpenVINO fallback -> CPU)
+providers = [
+    (
+        "OpenVINOExecutionProvider",
+        {"device_type": "CPU_FP32", "enable_opencl": "False"},
+    ),
+    (
+        "CPUExecutionProvider",
+        {"arena_extend_strategy": "kSameAsRequested"},
+    ),
+]
 
 app = FastAPI(title="GLiNER Store Worker")
 
@@ -19,7 +45,6 @@ search_dir = os.path.join(MODEL_BASE_DIR, "gliner")
 
 try:
     all_folders = os.listdir(search_dir)
-    # Convert both strings to lowercase (.lower()) to ignore case issues
     target_folder = next((f for f in all_folders if STORE_ID.lower() in f.lower()), None)
     
     if target_folder:
@@ -29,15 +54,51 @@ try:
 except Exception:
     model_path = os.path.join(search_dir, f"{STORE_ID}", "model", "onnx")
 
+# Check for INT8 quantized model file automatically if present
+quantized_model_file = os.path.join(model_path, "model_quantized.onnx")
+if os.path.exists(quantized_model_file):
+    print(f"⚡ Quantized INT8 model found: {quantized_model_file}")
+
 print(f"📦 Starting Model Worker for Store: {STORE_ID}")
 print(f"📥 Attempting to load ONNX model from: {model_path}")
 
 try:
-    runtime = GLiNER2ONNXRuntime(model_path)
+    # Initialize runtime passing session options & provider settings
+    runtime = GLiNER2ONNXRuntime(
+        model_path,
+        session_options=session_options,
+        providers=providers,
+    )
     print("✅ Model loaded successfully and ready for inference!")
+except TypeError:
+    # Fallback in case GLiNER2ONNXRuntime wrapper does not take custom session_options
+    try:
+        runtime = GLiNER2ONNXRuntime(model_path)
+        print("✅ Model loaded successfully with default wrapper settings!")
+    except Exception as e:
+        print(f"❌ Critical: Failed to load ONNX model. Error: {e}")
+        runtime = None
 except Exception as e:
     print(f"❌ Critical: Failed to load ONNX model. Error: {e}")
     runtime = None
+
+
+# -----------------------------------------------------------------------------
+# 4. Pre-compilation & Warm-up Startup Event
+# -----------------------------------------------------------------------------
+@app.on_event("startup")
+async def warmup_onnx_engine():
+    if runtime:
+        print("🔥 Warming up ONNX engine & initializing graph layout...")
+        try:
+            runtime.extract_entities(
+                "warmup query text",
+                ["product_type", "modifier"],
+                threshold=0.5,
+            )
+            print("✅ ONNX Engine successfully warmed up!")
+        except Exception as e:
+            print(f"⚠️ Warmup query failed: {e}")
 
 
 # Helper functions to construct the target payload schema
@@ -70,11 +131,10 @@ def build_tag_payload(
     }
 
 
-# Fallback Pydantic model if JSON body POST requests are used
 class ExtractionRequest(BaseModel):
     q: Optional[str] = None
     text: Optional[str] = None
-    labels: Optional[List[str]] = ["brand", "category", "product", "color"]
+    labels: Optional[List[str]] = ["product_type", "modifier"]
     threshold: Optional[float] = 0.5
 
 
@@ -90,9 +150,8 @@ async def extract(
             detail=f"Model for store '{STORE_ID}' failed or is uninitialized."
         )
 
-    # 1. Resolve query text from GET params or POST JSON body
     query_text = q
-    labels = ["product_type","modifier"]
+    labels = ["product_type", "modifier"]
     threshold = 0.5
 
     if request.method == "POST":
@@ -102,7 +161,7 @@ async def extract(
             labels = body.get("labels", labels)
             threshold = body.get("threshold", threshold)
         except Exception:
-            pass  # Fall back to query params if JSON parsing fails
+            pass
 
     if not query_text:
         raise HTTPException(
@@ -110,13 +169,9 @@ async def extract(
             detail="Missing query text. Provide 'q' in query string or payload body."
         )
 
-    # 2. Perform simple stemming/normalization (adjust if you have custom stemming logic)
     stemmed_query = query_text.lower().strip()
-
-    # 3. Run zero-shot entity extraction
     raw_entities = runtime.extract_entities(query_text, labels, threshold=threshold)
 
-    # 4. Construct diagnostics metadata
     diagnostics = {
         "store_id": STORE_ID,
         "adapter": adapter,
@@ -124,7 +179,6 @@ async def extract(
         "threshold": threshold,
     }
 
-    # 5. Return standardized tag payload
     return build_tag_payload(
         q=query_text,
         stemmed_query=stemmed_query,
