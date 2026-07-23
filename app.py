@@ -45,11 +45,11 @@ def tags_from_entities(stemmed_query: str, entities: List[Any]) -> List[Dict[str
     tags = []
     for ent in entities:
         tags.append({
-            "text": getattr(ent, "text", str(ent)),
+            "phrase": getattr(ent, "text", str(ent)),
             "label": getattr(ent, "label", "entity"),
             "start": getattr(ent, "start", 0),
             "end": getattr(ent, "end", 0),
-            "score": float(getattr(ent, "score", 0.0)),
+            "conf": float(getattr(ent, "score", 0.0)),
         })
     return tags
 
