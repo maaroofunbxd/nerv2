@@ -92,7 +92,7 @@ async def extract(
 
     # 1. Resolve query text from GET params or POST JSON body
     query_text = q
-    labels = ["brand", "category", "product", "color"]
+    labels = ["product_type","modifier"]
     threshold = 0.5
 
     if request.method == "POST":
