@@ -80,7 +80,8 @@ resources:
 
 nodeSelector:
   nvidia.com/gpu: "true"
-  spotinst.io/node-lifecycle: od
+  #no need of this label currently in gcp us
+  #spotinst.io/node-lifecycle: od
 
 tolerations:
   - key: nvidia.com/gpu
