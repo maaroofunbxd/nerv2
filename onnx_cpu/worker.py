@@ -190,4 +190,4 @@ async def extract(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    uvicorn.run("app:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), workers=1)
+    uvicorn.run("worker:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), workers=1)

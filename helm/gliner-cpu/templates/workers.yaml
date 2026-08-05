@@ -26,7 +26,8 @@ spec:
       - name: worker
         image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
         imagePullPolicy: {{ $.Values.image.pullPolicy | default "Always" }}
-        command: ["python", "app.py"]
+        command: ["python", "worker.py"]
+        workingDir: /app/onnx_cpu
         ports:
         - containerPort: 8000
         env:

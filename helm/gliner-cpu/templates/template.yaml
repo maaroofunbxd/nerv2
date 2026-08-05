@@ -21,6 +21,7 @@ spec:
         image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
         imagePullPolicy: {{ .Values.gateway.image.pullPolicy | default "IfNotPresent" }}
         command: ["python", "gateway.py"]
+        workingDir: /app/onnx_cpu
         ports:
         - containerPort: 8000
         env:
