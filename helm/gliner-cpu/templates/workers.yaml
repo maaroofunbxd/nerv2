@@ -1,0 +1,77 @@
+{{- range .Values.stores }}
+{{- $rawStore   := .id | lower -}}
+{{- $deployName := printf "gliner-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
+{{- $svcName    := printf "gliner-svc-%s" $rawStore | trunc 63 | trimSuffix "-" -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $deployName }}
+  namespace: search
+  labels:
+    app: {{ $deployName }}
+    store-id: {{ .id | quote }}
+spec:
+  replicas: {{ .replicas | default 1 }}
+  selector:
+    matchLabels:
+      app: {{ $deployName }}
+  template:
+    metadata:
+      labels:
+        app: {{ $deployName }}
+        store-id: {{ .id | quote }}
+    spec:
+      containers:
+      - name: worker
+        image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+        imagePullPolicy: {{ $.Values.image.pullPolicy | default "Always" }}
+        command: ["python", "worker.py"]
+        workingDir: /app/onnx_cpu
+        ports:
+        - containerPort: 8000
+        env:
+        - name: STORE_ID
+          value: {{ .id | quote }}
+        - name: MODEL_BASE_DIR
+          value: {{ $.Values.modelBaseDir | default "/mnt/models" | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 15
+        resources:
+          limits:
+            cpu: {{ .cpuLimit | default "1.0" | quote }}
+            memory: {{ .memLimit | default "2Gi" | quote }}
+          requests:
+            cpu: {{ .cpuRequest | default "0.5" | quote }}
+            memory: {{ .memRequest | default "1Gi" | quote }}
+        volumeMounts:
+        - name: model-storage
+          mountPath: {{ $.Values.modelBaseDir | default "/mnt/models" | quote }}
+          readOnly: true
+      volumes:
+      - name: model-storage
+        persistentVolumeClaim:
+          claimName: {{ $.Values.pvcClaimName | quote }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svcName }}
+  namespace: search
+  labels:
+    app: {{ $deployName }}
+spec:
+  type: ClusterIP
+  selector:
+    app: {{ $deployName }}
+  ports:
+  - protocol: TCP
+    port: 8000
+    targetPort: 8000
+
+{{ end }}

@@ -1,0 +1,76 @@
+# ----------------- 1. THE CENTRAL GATEWAY DEPLOYMENT -----------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gliner-gateway
+  namespace: search
+  labels:
+    app: gliner-gateway
+spec:
+  replicas: {{ .Values.gateway.replicaCount | default 2 }}
+  selector:
+    matchLabels:
+      app: gliner-gateway
+  template:
+    metadata:
+      labels:
+        app: gliner-gateway
+    spec:
+      containers:
+      - name: gateway
+        image: "{{ .Values.gateway.image.repository }}:{{ .Values.gateway.image.tag }}"
+        imagePullPolicy: {{ .Values.gateway.image.pullPolicy | default "IfNotPresent" }}
+        command: ["python", "gateway.py"]
+        workingDir: /app/onnx_cpu
+        ports:
+        - containerPort: 8000
+        env:
+        - name: WEB_CONCURRENCY
+          value: "{{ .Values.gateway.workers | default 4 }}"
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8000
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: {{ .Values.gateway.resources.limits.cpu | default "2.0" | quote }}
+            memory: {{ .Values.gateway.resources.limits.memory | default "1Gi" | quote }}
+          requests:
+            cpu: {{ .Values.gateway.resources.requests.cpu | default "1.0" | quote }}
+            memory: {{ .Values.gateway.resources.requests.memory | default "512Mi" | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gliner-gateway-service
+  namespace: search
+spec:
+  selector:
+    app: gliner-gateway
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8000
+---
+# 💡 THE SINGLE INGRESS FOR YOUR CLUSTER
+# apiVersion: networking.k8s.io/v1
+# kind: Ingress
+# metadata:
+#   name: gliner-gateway-ingress
+#   namespace: search
+#   annotations:
+#     kubernetes.io/ingress.class: "nginx"
+# spec:
+#   rules:
+#   - host: "gliner.prod.ap-southeast-1.infra"
+#     http:
+#       paths:
+#       - path: /
+#         pathType: Prefix
+#         backend:
+#           service:
+#             name: gliner-gateway-service
+#             port:
+#               number: 80

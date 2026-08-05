@@ -1,0 +1,37 @@
+# Experimental CPU ONNX fallback — set image tag after building Dockerfile locally or in a one-off pipeline.
+image:
+  repository: gliner
+  tag: onnx-cpu-experimental
+  pullPolicy: IfNotPresent
+
+modelBaseDir: "/mnt/models"
+pvcClaimName: "boson-data"
+
+# Gateway Configuration (Single proxy layer in front of workers)
+gateway:
+  replicaCount: 2
+  workers: 4
+  image:
+    repository: gliner
+    tag: onnx-cpu-experimental
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: "1.0"
+      memory: "512Mi"
+    limits:
+      cpu: "2.0"
+      memory: "1Gi"
+
+# Define your individual store models here
+stores:
+  - id: "ss-unbxd-aapac-prod-live-dmart-multi-store56271744729216"
+    cpuRequest: "4.0"
+    cpuLimit: "4.0"
+    memRequest: "2Gi"
+    memLimit: "5Gi"
+  - id: "ss-unbxd-aapac-Prod-dealshare66031755675302"
+    cpuRequest: "0.5"
+    cpuLimit: "1.0"
+    memRequest: "1Gi"
+    memLimit: "2Gi"

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: gliner-cpu-ner
+description: Experimental CPU ONNX NER (gateway + per-store workers, GET /tag)
+type: application
+version: 0.2.2
+appVersion: "gliner-cpu"
