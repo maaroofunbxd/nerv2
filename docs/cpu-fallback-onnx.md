@@ -57,6 +57,12 @@ PR smoke tests still use the stub backend — not this ONNX image:
 docker build -f Dockerfile.multi-lora-dev -t gliner-dev:local .
 ```
 
-## Benchmark script
+## Benchmark scripts
 
-`onnx_cpu/latency.py` compares CPU worker vs GPU endpoint latency (manual use).
+| Script | Purpose |
+| --- | --- |
+| `onnx_cpu/benchmark_http_latency.py` | HTTP `/tag` latency: local ONNX worker vs GPU endpoint |
+| `scripts/benchmark_cpu_lora_vs_onnx.py` | Direct model inference: PyTorch+LoRA vs ONNX on CPU |
+| `scripts/benchmark_model_core.py` | PyTorch core loop (GPU or CPU, optional adapter) |
+| `scripts/s3_to_pvc.py` | Pull LoRA adapter weights from S3 into PVC path |
+| `scripts/pvc-checker-pod.yaml` | Debug pod to inspect PVC mount |
