@@ -1,13 +1,15 @@
+# Experimental CPU ONNX fallback (not production). Gateway + per-store workers via helm/gliner-cpu.
+# Build: docker build -f Dockerfile -t gliner-onnx-cpu:local .
+# Worker: docker run --rm -p 8000:8000 -e STORE_ID=<site-id> -v /path/to/models:/mnt/models gliner-onnx-cpu:local
+# Gateway: docker run --rm -p 8000:8000 gliner-onnx-cpu:local python gateway.py
 FROM python:3.10-slim
 
 WORKDIR /app
 
-# Install native system dependencies needed for ONNX & general web stack
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Install your optimized python dependencies
 RUN pip install --no-cache-dir \
     fastapi==0.110.0 \
     uvicorn[standard]==0.28.0 \
@@ -17,11 +19,8 @@ RUN pip install --no-cache-dir \
     onnxruntime==1.17.1 \
     gliner2-onnx==0.1.0
 
-# Copy application codes
 COPY gateway.py app.py ./
 
-# Expose web service port
 EXPOSE 8000
 
-# By default, default to launching the Model Worker (Helm will override this for the gateway)
 CMD ["python", "app.py"]

@@ -1,6 +1,6 @@
-apiVersion: v3
+apiVersion: v2
 name: gliner-cpu-ner
-description: GLiNER multi-LoRA NER HTTP service (GET /tag, POST /ner, GET /health)
+description: Experimental CPU ONNX NER (gateway + per-store workers, GET /tag)
 type: application
 version: 0.2.2
 appVersion: "gliner-cpu"

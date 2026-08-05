@@ -1,8 +1,8 @@
-# Global settings shared across all worker pods
+# Experimental CPU ONNX fallback — set image tag after building Dockerfile locally or in a one-off pipeline.
 image:
-  repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-  tag: PR_maaroofunbxd_onnxtesting-dev
-  pullPolicy: Always
+  repository: gliner
+  tag: onnx-cpu-experimental
+  pullPolicy: IfNotPresent
 
 modelBaseDir: "/mnt/models"
 pvcClaimName: "boson-data"
@@ -12,9 +12,9 @@ gateway:
   replicaCount: 2
   workers: 4
   image:
-    repository: 012629307706.dkr.ecr.us-east-1.amazonaws.com/gliner
-    tag: PR_maaroofunbxd_onnxtesting-dev # Set your gateway tag here if different
-    pullPolicy: Always
+    repository: gliner
+    tag: onnx-cpu-experimental
+    pullPolicy: IfNotPresent
   resources:
     requests:
       cpu: "1.0"

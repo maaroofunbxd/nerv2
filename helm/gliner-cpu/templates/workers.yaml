@@ -34,6 +34,12 @@ spec:
           value: {{ .id | quote }}
         - name: MODEL_BASE_DIR
           value: {{ $.Values.modelBaseDir | default "/mnt/models" | quote }}
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 15
         resources:
           limits:
             cpu: {{ .cpuLimit | default "1.0" | quote }}

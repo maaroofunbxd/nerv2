@@ -1,29 +1,31 @@
-import os
-import uvicorn
-import onnxruntime as ort
-from fastapi import FastAPI, HTTPException, Query, Request
-from pydantic import BaseModel
-from typing import List, Optional, Any, Dict
-from gliner2_onnx import GLiNER2ONNXRuntime
+"""Per-store ONNX worker for experimental CPU fallback (see docs/cpu-fallback-onnx.md)."""
 
-# -----------------------------------------------------------------------------
-# 1. Threading & Execution Optimizations
-# -----------------------------------------------------------------------------
-# Default to 2 cores for OpenMP parallel processing unless overridden by K8s limits
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+import onnxruntime as ort
+import uvicorn
+from fastapi import FastAPI, HTTPException, Query, Request
+from gliner2_onnx import GLiNER2ONNXRuntime
+from pydantic import BaseModel
+
+logger = logging.getLogger("gliner.onnx_cpu.worker")
+
 INTRA_OP_THREADS = int(os.getenv("ORT_INTRA_OP_NUM_THREADS", "4"))
 INTER_OP_THREADS = int(os.getenv("ORT_INTER_OP_NUM_THREADS", "1"))
 
 os.environ["ORT_INTRA_OP_NUM_THREADS"] = str(INTRA_OP_THREADS)
 os.environ["ORT_INTER_OP_NUM_THREADS"] = str(INTER_OP_THREADS)
 
-# Build custom ONNX SessionOptions
 session_options = ort.SessionOptions()
 session_options.intra_op_num_threads = INTRA_OP_THREADS
 session_options.inter_op_num_threads = INTER_OP_THREADS
 session_options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
 session_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
 
-# Configure Providers with execution strategy (OpenVINO fallback -> CPU)
 providers = [
     (
         "OpenVINOExecutionProvider",
@@ -35,92 +37,83 @@ providers = [
     ),
 ]
 
-app = FastAPI(title="GLiNER Store Worker")
+app = FastAPI(title="GLiNER ONNX CPU Worker")
 
 MODEL_BASE_DIR = os.getenv("MODEL_BASE_DIR", "/mnt/models")
 STORE_ID = os.getenv("STORE_ID", "")
-
-# Point the scan directly to the /mnt/models/gliner directory
 search_dir = os.path.join(MODEL_BASE_DIR, "gliner")
 
 try:
     all_folders = os.listdir(search_dir)
     target_folder = next((f for f in all_folders if STORE_ID.lower() in f.lower()), None)
-    
     if target_folder:
         model_path = os.path.join(search_dir, target_folder, "model", "onnx")
     else:
-        model_path = os.path.join(search_dir, f"{STORE_ID}", "model", "onnx")
-except Exception:
-    model_path = os.path.join(search_dir, f"{STORE_ID}", "model", "onnx")
+        model_path = os.path.join(search_dir, STORE_ID, "model", "onnx")
+except OSError:
+    model_path = os.path.join(search_dir, STORE_ID, "model", "onnx")
 
-# Check for INT8 quantized model file automatically if present
 quantized_model_file = os.path.join(model_path, "model_quantized.onnx")
 if os.path.exists(quantized_model_file):
-    print(f"⚡ Quantized INT8 model found: {quantized_model_file}")
+    logger.info("Quantized INT8 model found: %s", quantized_model_file)
 
-print(f"📦 Starting Model Worker for Store: {STORE_ID}")
-print(f"📥 Attempting to load ONNX model from: {model_path}")
+logger.info("Starting worker for store=%s model_path=%s", STORE_ID, model_path)
 
+runtime: GLiNER2ONNXRuntime | None = None
 try:
-    # Initialize runtime passing session options & provider settings
     runtime = GLiNER2ONNXRuntime(
         model_path,
         session_options=session_options,
         providers=providers,
     )
-    print("✅ Model loaded successfully and ready for inference!")
+    logger.info("ONNX model loaded")
 except TypeError:
-    # Fallback in case GLiNER2ONNXRuntime wrapper does not take custom session_options
     try:
         runtime = GLiNER2ONNXRuntime(model_path)
-        print("✅ Model loaded successfully with default wrapper settings!")
-    except Exception as e:
-        print(f"❌ Critical: Failed to load ONNX model. Error: {e}")
-        runtime = None
-except Exception as e:
-    print(f"❌ Critical: Failed to load ONNX model. Error: {e}")
-    runtime = None
+        logger.info("ONNX model loaded with default runtime settings")
+    except Exception as exc:
+        logger.error("Failed to load ONNX model: %s", exc)
+except Exception as exc:
+    logger.error("Failed to load ONNX model: %s", exc)
 
 
-# -----------------------------------------------------------------------------
-# 4. Pre-compilation & Warm-up Startup Event
-# -----------------------------------------------------------------------------
 @app.on_event("startup")
-async def warmup_onnx_engine():
-    if runtime:
-        print("🔥 Warming up ONNX engine & initializing graph layout...")
-        try:
-            runtime.extract_entities(
-                "warmup query text",
-                ["product_type", "modifier"],
-                threshold=0.5,
-            )
-            print("✅ ONNX Engine successfully warmed up!")
-        except Exception as e:
-            print(f"⚠️ Warmup query failed: {e}")
+async def warmup_onnx_engine() -> None:
+    if runtime is None:
+        return
+    logger.info("Warming up ONNX engine")
+    try:
+        runtime.extract_entities(
+            "warmup query text",
+            ["product_type", "modifier"],
+            threshold=0.5,
+        )
+        logger.info("ONNX warmup complete")
+    except Exception as exc:
+        logger.warning("ONNX warmup failed: %s", exc)
 
 
-# Helper functions to construct the target payload schema
-def tags_from_entities(stemmed_query: str, entities: List[Any]) -> List[Dict[str, Any]]:
+def tags_from_entities(stemmed_query: str, entities: list[Any]) -> list[dict[str, Any]]:
     tags = []
     for ent in entities:
-        tags.append({
-            "phrase": getattr(ent, "text", str(ent)),
-            "label": getattr(ent, "label", "entity"),
-            "start": getattr(ent, "start", 0),
-            "end": getattr(ent, "end", 0),
-            "conf": float(getattr(ent, "score", 0.0)),
-        })
+        tags.append(
+            {
+                "phrase": getattr(ent, "text", str(ent)),
+                "label": getattr(ent, "label", "entity"),
+                "start": getattr(ent, "start", 0),
+                "end": getattr(ent, "end", 0),
+                "conf": float(getattr(ent, "score", 0.0)),
+            }
+        )
     return tags
 
 
 def build_tag_payload(
     q: str,
     stemmed_query: str,
-    entities: List[Any],
-    diagnostics: Dict[str, Any],
-) -> Dict[str, Any]:
+    entities: list[Any],
+    diagnostics: dict[str, Any],
+) -> dict[str, Any]:
     return {
         "data": {
             "query": q,
@@ -132,22 +125,29 @@ def build_tag_payload(
 
 
 class ExtractionRequest(BaseModel):
-    q: Optional[str] = None
-    text: Optional[str] = None
-    labels: Optional[List[str]] = ["product_type", "modifier"]
-    threshold: Optional[float] = 0.5
+    q: str | None = None
+    text: str | None = None
+    labels: list[str] | None = ["product_type", "modifier"]
+    threshold: float | None = 0.5
+
+
+@app.get("/health")
+async def health() -> dict[str, str]:
+    if runtime is None:
+        raise HTTPException(status_code=503, detail=f"Model for store '{STORE_ID}' is not loaded")
+    return {"status": "ok", "store_id": STORE_ID}
 
 
 @app.api_route("/tag", methods=["GET", "POST"])
 async def extract(
     request: Request,
-    adapter: str = Query(..., description="Target Store ID (Mandatory)"),
-    q: Optional[str] = Query(None, description="Query string for tagging")
+    adapter: str = Query(..., description="Target store id (required)"),
+    q: str | None = Query(None, description="Query string for tagging"),
 ):
-    if not runtime:
+    if runtime is None:
         raise HTTPException(
-            status_code=500, 
-            detail=f"Model for store '{STORE_ID}' failed or is uninitialized."
+            status_code=500,
+            detail=f"Model for store '{STORE_ID}' failed or is uninitialized.",
         )
 
     query_text = q
@@ -165,8 +165,8 @@ async def extract(
 
     if not query_text:
         raise HTTPException(
-            status_code=400, 
-            detail="Missing query text. Provide 'q' in query string or payload body."
+            status_code=400,
+            detail="Missing query text. Provide 'q' in query string or payload body.",
         )
 
     stemmed_query = query_text.lower().strip()
@@ -177,6 +177,7 @@ async def extract(
         "adapter": adapter,
         "model_path": model_path,
         "threshold": threshold,
+        "backend": "onnx_cpu",
     }
 
     return build_tag_payload(
@@ -188,4 +189,5 @@ async def extract(
 
 
 if __name__ == "__main__":
-    uvicorn.run("app:app", host="0.0.0.0", port=8000, workers=1)
+    logging.basicConfig(level=logging.INFO)
+    uvicorn.run("app:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), workers=1)
