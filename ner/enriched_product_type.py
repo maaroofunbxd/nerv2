@@ -1,4 +1,4 @@
-"""Shared enriched_product_type fast-path (WordNet canonical key lookup)."""
+"""Shared product_type fast-path lookup (WordNet canonical key lookup)."""
 
 from __future__ import annotations
 
@@ -9,23 +9,20 @@ from ner.utils.text_processing import lemmatize_text_wordnet
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_ENRICHED_REL = os.path.join(
-    os.path.dirname(os.path.realpath(__file__)),
-    "dict_extractor",
-    "lookUpDictionaries",
-    "enriched_product_type",
-)
+_DEFAULT_DATA_DIR = "/app/data"
 
 
-def enriched_product_type_path() -> str:
-    return os.environ.get("ENRICHED_PRODUCT_TYPE_PATH", _DEFAULT_ENRICHED_REL)
+def product_type_lookup_path(site_key: str) -> str:
+    """Per-site product_type dict on the PVC: /app/data/gliner/{site_key}/data/processed/product_type."""
+    data_dir = os.environ.get("GLINER_DATA_DIR", _DEFAULT_DATA_DIR)
+    return os.path.join(data_dir, "gliner", site_key, "data", "processed", "product_type")
 
 
-def load_enriched_product_type_map(path: str | None = None) -> dict[str, str]:
-    """Map canonical key -> first original line from the enriched_product_type file."""
-    lookup_path = path or enriched_product_type_path()
+def load_enriched_product_type_map(site_key: str, path: str | None = None) -> dict[str, str]:
+    """Map canonical key -> first original line from the site product_type lookup file."""
+    lookup_path = path or product_type_lookup_path(site_key)
     if not os.path.isfile(lookup_path):
-        logger.warning("enriched_product_type lookup file not found at %s", lookup_path)
+        logger.warning("product_type lookup file not found at %s", lookup_path)
         return {}
 
     out: dict[str, str] = {}

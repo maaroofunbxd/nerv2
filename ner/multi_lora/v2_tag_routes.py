@@ -33,7 +33,7 @@ def register_v2_tag_routes(
         _validate_adapter(adapter_id)
         stemmed_query = tag_pipeline.stem_query(q)
 
-        enriched_bio = tag_pipeline.enriched_bio_tuples(stemmed_query)
+        enriched_bio = tag_pipeline.enriched_bio_tuples(stemmed_query, adapter_id)
         if enriched_bio is not None:
             return {
                 "data": {
@@ -59,6 +59,7 @@ def register_v2_tag_routes(
                 "worker_id": ner_result["worker_id"],
                 "inference_path": ner_result["inference_path"],
             },
+            adapter_id,
         )
 
     @app.get("/tag")

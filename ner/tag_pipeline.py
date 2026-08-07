@@ -12,7 +12,7 @@ from ner.utils.understandings import get_understandings
 
 logger = logging.getLogger(__name__)
 
-_ENRICHED_MAP: dict[str, str] | None = None
+_ENRICHED_MAPS: dict[str, dict[str, str]] = {}
 
 
 def ensure_nltk() -> None:
@@ -34,12 +34,12 @@ def ensure_nltk() -> None:
                 logger.warning("NLTK resource %s may be missing: %s", name, err)
 
 
-def enriched_map() -> dict[str, str]:
-    global _ENRICHED_MAP
-    if _ENRICHED_MAP is None:
-        _ENRICHED_MAP = load_enriched_product_type_map()
-        logger.info("Loaded %d enriched_product_type keys", len(_ENRICHED_MAP))
-    return _ENRICHED_MAP
+def enriched_map(site_key: str) -> dict[str, str]:
+    if site_key not in _ENRICHED_MAPS:
+        loaded = load_enriched_product_type_map(site_key)
+        _ENRICHED_MAPS[site_key] = loaded
+        logger.info("Loaded %d product_type lookup keys for site %s", len(loaded), site_key)
+    return _ENRICHED_MAPS[site_key]
 
 
 def stem_query(q: str) -> str:
@@ -47,9 +47,9 @@ def stem_query(q: str) -> str:
     return clean_text_minimal(q) or default_vertical
 
 
-def enriched_bio_tuples(text: str) -> list[tuple[str, str, float]] | None:
-    """Fast-path BIO tuples when query matches enriched_product_type."""
-    original = lookup_original(text, enriched_map())
+def enriched_bio_tuples(text: str, site_key: str) -> list[tuple[str, str, float]] | None:
+    """Fast-path BIO tuples when query matches the site product_type lookup dict."""
+    original = lookup_original(text, enriched_map(site_key))
     if original is None:
         return None
     tokens = original.split()
@@ -110,8 +110,8 @@ def flat_entities_to_bio_tuples(text: str, entities: list[Any]) -> list[tuple[st
     return result
 
 
-def tags_from_entities(text: str, entities: list[Any]) -> list[dict[str, object]]:
-    bio = enriched_bio_tuples(text)
+def tags_from_entities(text: str, entities: list[Any], site_key: str) -> list[dict[str, object]]:
+    bio = enriched_bio_tuples(text, site_key)
     if bio is None:
         bio = flat_entities_to_bio_tuples(text, entities)
     return get_understandings(bio)
@@ -122,12 +122,13 @@ def build_tag_payload(
     stemmed_query: str,
     entities: list[Any],
     diagnostics: dict[str, object],
+    site_key: str,
 ) -> dict[str, object]:
     return {
         "data": {
             "query": q,
             "stemmedQuery": stemmed_query,
-            "tags": tags_from_entities(stemmed_query, entities),
+            "tags": tags_from_entities(stemmed_query, entities, site_key),
         },
         "diagnostics": diagnostics,
     }
