@@ -1,0 +1,20 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: gliner-pvc-checker
+  namespace: default
+spec:
+  volumes:
+    - name: adapter-volume
+      persistentVolumeClaim:
+        claimName: boson-data
+        readOnly: false
+  containers:
+    - name: check-pvc
+      image: python:3.11-slim
+      command: ["sh"]
+      args: ["-c", "mkdir -p /mnt/adapters/gliner && ls -la /mnt/adapters/ && sleep 3600"]
+      volumeMounts:
+        - name: adapter-volume
+          mountPath: /mnt/adapters
+          readOnly: false
