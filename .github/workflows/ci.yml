@@ -268,15 +268,53 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # The ECR repo uses IMMUTABLE_WITH_EXCLUSION: only `latest`, `latest-dev` and `PR_*`
+      # may be overwritten. Any other tag (release tags, `sha-<commit>`) is write-once, so a
+      # release build of a commit that already landed on main must not re-push its `sha-` tag.
+      - name: Resolve ECR tags to push (skip immutable tags that already exist)
+        id: ecr_tags
+        if: steps.push_policy.outputs.enabled == 'true'
+        env:
+          IMAGE: ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}
+          CANDIDATE_TAGS: ${{ env.BUILD_TAG }} sha-${{ github.sha }}
+        run: |
+          tags=""
+          for t in $CANDIDATE_TAGS; do
+            case "$t" in
+              latest|latest-dev|PR_*)
+                ;;  # mutable per the repo's exclusion filters - always safe to overwrite
+              *)
+                if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+                     --image-ids imageTag="$t" >/dev/null 2>&1; then
+                  echo "::notice::ECR tag '$t' already exists and is immutable - skipping push"
+                  continue
+                fi
+                ;;
+            esac
+            tags="${tags}${IMAGE}:${t}"$'\n'
+          done
+
+          if [ -z "$tags" ]; then
+            echo "::warning::All candidate tags already exist in ECR - image will be built but not pushed"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "tags<<EOF"
+            printf '%s' "$tags"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          echo "Tags to push:"; printf '%s' "$tags"
+
       - name: Build GPU image (push when registry policy enabled)
         uses: docker/build-push-action@v6
         with:
           context: .
           file: Dockerfile.multi-lora
-          push: ${{ steps.push_policy.outputs.enabled == 'true' }}
+          push: ${{ steps.ecr_tags.outputs.push == 'true' }}
           tags: |
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:${{ env.BUILD_TAG }}
-            ${{ env.ECR_REGISTRY }}/${{ env.ECR_REPOSITORY }}:sha-${{ github.sha }}
+            ${{ steps.ecr_tags.outputs.tags || format('{0}/{1}:{2}', env.ECR_REGISTRY, env.ECR_REPOSITORY, env.BUILD_TAG) }}
           labels: |
             git-commit=${{ github.sha }}
             build-date=${{ github.run_id }}
