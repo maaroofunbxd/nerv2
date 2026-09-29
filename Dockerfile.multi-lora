@@ -70,7 +70,7 @@ ENV GLINER_MULTI_LORA_ADAPTER_DIR=/app/synthetic_adapters
 ENV GLINER_MULTI_LORA_MODEL_ID=fastino/gliner2-multi-v1
 ENV GLINER_MULTI_LORA_BASE_LABELS=product_type,modifier
 ENV CC=gcc
-ENV LIBRARY_PATH=/usr/local/cuda/lib64/stubs:${LIBRARY_PATH}
+ENV LIBRARY_PATH=/usr/local/cuda/lib64/stubs
 ENV PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 EXPOSE 8000
