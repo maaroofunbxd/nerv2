@@ -46,6 +46,8 @@ NUM_WORKERS/BATCH_WAIT env vars are accepted for compatibility and ignored.
 
 import os
 
+from ner.multi_lora.layout import adapter_root, discover_sites
+
 # Must be set before torch is imported.
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
@@ -105,7 +107,7 @@ def _env_labels(*names: str, default: list[str]) -> list[str]:
 
 
 MODEL_ID = _env_first("GLINER_MULTI_LORA_MODEL_ID", "MODEL_ID", default="fastino/gliner2-multi-v1")
-ADAPTER_DIR = _env_first("GLINER_MULTI_LORA_ADAPTER_DIR", "ADAPTER_DIR", default="./synthetic_adapters")
+ADAPTER_DIR = adapter_root()
 NUM_WORKERS = _env_int("GLINER_MULTI_LORA_NUM_WORKERS", "NUM_WORKERS", default=1)  # accepted, not used
 MAX_POOL = _env_int("GLINER_MULTI_LORA_MAX_POOL", "MAX_POOL", default=40)
 REQUEST_TIMEOUT = _env_float("GLINER_MULTI_LORA_REQUEST_TIMEOUT_S", "REQUEST_TIMEOUT", default=0.39)
@@ -166,10 +168,8 @@ else:
 
 ADAPTER_LABELS: dict[str, list[str]] = {}
 try:
-    if os.path.isdir(ADAPTER_DIR):
-        for _name in sorted(os.listdir(ADAPTER_DIR)):
-            if os.path.isdir(os.path.join(ADAPTER_DIR, _name, "model", "lora_adapter")):
-                ADAPTER_LABELS[_name] = BASE_LABELS
+    for _name in discover_sites(ADAPTER_DIR):
+        ADAPTER_LABELS[_name] = BASE_LABELS
 except Exception:
     pass
 
@@ -506,13 +506,9 @@ def initialize_runtime():
     except ImportError as e:
         logger.warning(f"[Init] Triton SGMV ops not found ({e}). Falling back to swap path.")
 
-    adapter_paths: dict = {}
     if not os.path.isdir(ADAPTER_DIR):
         raise RuntimeError(f"ADAPTER_DIR '{ADAPTER_DIR}' does not exist")
-    for name in sorted(os.listdir(ADAPTER_DIR)):
-        final = os.path.join(ADAPTER_DIR, name, "model", "lora_adapter")
-        if os.path.isdir(final):
-            adapter_paths[name] = final
+    adapter_paths: dict = discover_sites(ADAPTER_DIR)
     if not adapter_paths:
         raise RuntimeError(f"No valid adapters found in '{ADAPTER_DIR}'")
     all_names = sorted(adapter_paths.keys())

@@ -5,17 +5,15 @@ from __future__ import annotations
 import logging
 import os
 
+from ner.multi_lora import layout as _layout
 from ner.utils.text_processing import lemmatize_text_wordnet
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_DATA_DIR = "/app/data"
-
 
 def product_type_lookup_path(site_key: str) -> str:
-    """Per-site product_type dict on the PVC: /app/data/gliner/{site_key}/data/processed/product_type."""
-    data_dir = os.environ.get("GLINER_DATA_DIR", _DEFAULT_DATA_DIR)
-    return os.path.join(data_dir, "gliner", site_key, "data", "processed", "product_type")
+    """Per-site product_type dict, resolved under the adapter root (see ner.multi_lora.layout)."""
+    return _layout.product_type_lookup_path(site_key)
 
 
 def load_enriched_product_type_map(site_key: str, path: str | None = None) -> dict[str, str]:

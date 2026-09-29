@@ -45,6 +45,8 @@ model:
 
 adapter:
   directory: /app/synthetic_adapters
+  # Shared Filestore across GCP clusters: only load this region's sites.
+  region: us-east4
   persistence:
     enabled: true
     existingClaim: "boson-data"

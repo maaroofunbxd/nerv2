@@ -65,6 +65,10 @@ jobs:
           helm template ci helm/gliner-ner \
             --set adapter.persistence.enabled=true \
             --set adapter.persistence.existingClaim=gliner-adapters
+          helm template ci helm/gliner-ner \
+            --set adapter.persistence.enabled=true \
+            --set adapter.region=us-east4 \
+          | grep -q 'value: "/app/data/gliner/us-east4"'
 
   smoke-stub:
     name: Smoke (stub / CPU dev image)

@@ -9,6 +9,7 @@ import time
 from typing import Optional
 
 from ner.multi_lora.config import MultiLoraConfig
+from ner.multi_lora.layout import discover_sites
 
 logger = logging.getLogger("gliner.multi_lora.gpu")
 
@@ -190,14 +191,10 @@ class GPUWorker(multiprocessing.Process):
                         base_out = base_out + sgmv_out
                 return base_out.view(*orig_shape[:-1], base_out.shape[-1])
 
-        adapter_paths: dict[str, str] = {}
         if not os.path.isdir(adapter_dir):
             self.ready_queue.put({"error": f"Adapter dir missing: {adapter_dir}"})
             return
-        for name in sorted(os.listdir(adapter_dir)):
-            final = os.path.join(adapter_dir, name, "model", "lora_adapter")
-            if os.path.isdir(final):
-                adapter_paths[name] = final
+        adapter_paths: dict[str, str] = discover_sites(adapter_dir)
         all_names = sorted(adapter_paths.keys())
         if not all_names:
             self.ready_queue.put({"error": f"No adapters found under {adapter_dir}"})
