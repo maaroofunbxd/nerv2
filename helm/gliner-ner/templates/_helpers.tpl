@@ -39,3 +39,21 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- default "default" .Values.serviceAccount.name }}
 {{- end }}
 {{- end }}
+
+{{/*
+Adapter root handed to the container as GLINER_MULTI_LORA_ADAPTER_DIR.
+The code derives every per-site path (LoRA weights, product_type lookup) from
+this one directory, so the on-disk layout is decided here and nowhere else.
+  persistence off : adapter.directory (baked-in synthetic adapters)
+  persistence on  : <mountPath>/gliner              (per-cluster PV, legacy layout)
+                    <mountPath>/gliner/<region>     (shared Filestore, adapter.region set)
+*/}}
+{{- define "gliner-ner.adapterDir" -}}
+{{- if .Values.adapter.persistence.enabled -}}
+{{- $root := printf "%s/gliner" .Values.adapter.persistence.mountPath -}}
+{{- with .Values.adapter.region -}}{{- $root = printf "%s/%s" $root . -}}{{- end -}}
+{{- $root -}}
+{{- else -}}
+{{- .Values.adapter.directory -}}
+{{- end -}}
+{{- end }}

@@ -51,9 +51,16 @@ model:
   id: fastino/gliner2-multi-v1
 
 adapter:
-  # LoRA weights: one subfolder per site/adapter id, each with a `final/` directory.
-  # Local/smoke images bake in /app/synthetic_adapters; production should use a PVC mount.
+  # Per-site layout under the adapter root (see ner/multi_lora/layout.py):
+  #   <root>/<site_key>/model/lora_adapter/          LoRA weights
+  #   <root>/<site_key>/data/processed/product_type  product_type lookup dict
+  # Local/smoke images bake in /app/synthetic_adapters; production uses a PVC mount.
   directory: /app/synthetic_adapters
+  # Region segment for clusters whose PV is a Filestore shared across regions:
+  #   ""          -> root is <mountPath>/gliner            (per-cluster PV, one region)
+  #   "us-east4"  -> root is <mountPath>/gliner/us-east4   (only this region's sites load)
+  # Set it per cluster in the overlay file, never here.
+  region: ""
   persistence:
     enabled: true
     existingClaim: "boson-data"
