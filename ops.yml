@@ -36,7 +36,7 @@ models:
       loaded: "\\[Init\\] Base model loaded in"           # gliner_multi_lora_server_v2.py
       ready: "\\[Lifespan\\] Pipeline tasks started. Server ready."
   - kind: lora-adapter
-    served: "<adapter dir>/<site key>/model/lora_adapter/ (adapter_config.json, adapter_model.safetensors). Adapter dir: /app/data/gliner on the boson-data PVC where adapter.persistence is enabled (gcpeu, gcpapac, gcpanz, pilot, us, apac); otherwise /app/synthetic_adapters baked into the image."
+    served: "<adapter dir>/<site key>/model/lora_adapter/ (adapter_config.json, adapter_model.safetensors). Adapter dir: /app/data/gliner on the boson-data PVC where adapter.persistence is enabled (gcpeu, gcpapac, gcpanz, pilot, us, apac), /app/data/gliner/<adapter.region> where a shared Filestore sets adapter.region (only that region's sites load); otherwise /app/synthetic_adapters baked into the image."
     registered_by: "no Albus key: the directory listing at startup. Which site uses it is mimir's call (ner.default.model = gliner_ner on the site; adapter_id = site key)."
     loaded: at startup, all adapters found; /health lists them as loaded_adapters
     produced_by: "scripts/s3_to_pvc.py copies adapter files from S3 into the PVC directory (which run writes them to S3 is not described in this repo)"
@@ -49,6 +49,13 @@ smoke:
   - name: alive
     request: GET /health
     expect: 200, status ok and the site key in loaded_adapters
+
+# --- releasing it -------------------------------------------------------------------------------
+release:
+  follow:                              # `unbxd k8s release gliner` checks each step gitops -> pod
+    - value: adapter.region            # helm value; empty means the per-cluster root
+      env: GLINER_MULTI_LORA_ADAPTER_DIR   # helm/gliner-ner/templates/_helpers.tpl gliner-ner.adapterDir
+      health: adapter_dir              # GET /health reports the dir the pod loaded from
 
 # --- working on it --------------------------------------------------------------------------------
 dev:
