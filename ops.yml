@@ -1,67 +1,13 @@
-# ops.yml: how to operate the GLiNER multi-LoRA NER server (nerv2). Owned by this repo: change it in the
-# same PR as what it describes (helm names, env, adapter paths, log lines). Read by unbxdtools
-# (`unbxd service show gliner`); checked by `unbxd service validate`. Spec: unbxdtools docs/ops-yml.md.
-# Filled from this repo (helm/gliner-ner, Dockerfile.multi-lora, gliner_multi_lora_server*.py, docs/,
-# .github/workflows/ci.yml) and gitops (unbxd/team-ai/service/gliner-ner, clusters/*/env/team-ai).
-# What it is and where it runs (purpose, repo, gitops, host, cluster / namespace / workload per region)
-# is unbxdtools' service_registry.yml, not this file.
+# ops.yml: what unbxdtools' workflows act on for the GLiNER multi-LoRA NER server (nerv2). Change it in
+# the same PR as what it describes. Checked by `unbxd service validate`; spec: unbxdtools docs/ops-yml.md.
+# Where it runs, health and smoke: unbxdtools' service registry. How it runs: docs/multi-lora.md.
+# Dev commands: justfile.
 
 version: 1
 service: gliner
 
-# --- running it ---------------------------------------------------------------------------------
-health: /health                        # startup, readiness and liveness probes (helm/gliner-ner/templates/deployment.yaml)
-k8s:
-  containers:
-    main: gliner-ner                   # python gliner_multi_lora_server.py (v2 runtime by default)
-  restart: >-
-    Adapters are discovered once, at startup, from GLINER_MULTI_LORA_ADAPTER_DIR (every
-    <dir>/<name>/model/lora_adapter): a restart is how a new or changed adapter loads, and a directory
-    with no valid adapter stops the pod. The base model comes from the Hugging Face cache (hf-cache
-    volume); the startup probe allows 15 min (90 x 10 s) for model load, warmup and CUDA graph capture.
-
-# --- models / artifacts it loads ----------------------------------------------------------------
-models:
-  - kind: base
-    served: "Hugging Face model fastino/gliner2-multi-v1 (GLINER_MULTI_LORA_MODEL_ID), cached under HF_HOME=/var/cache/huggingface"
-    loaded: at startup
-    logs:
-      loaded: "\\[Init\\] Base model loaded in"           # gliner_multi_lora_server_v2.py
-      ready: "\\[Lifespan\\] Pipeline tasks started. Server ready."
-  - kind: lora-adapter
-    served: "<adapter dir>/<site key>/model/lora_adapter/ (adapter_config.json, adapter_model.safetensors). Adapter dir: /app/data/gliner on the boson-data PVC where adapter.persistence is enabled (gcpeu, gcpapac, gcpanz, pilot, us, apac), /app/data/gliner/<adapter.region> where a shared Filestore sets adapter.region (only that region's sites load); otherwise adapter.directory (default /app/synthetic_adapters), which the GPU image leaves empty: mount adapters there or the pod stops (only the CPU dev image has stub site folders there)."
-    registered_by: "no Albus key: the directory listing at startup. Which site uses it is mimir's call (ner.default.model = gliner_ner on the site; adapter_id = site key)."
-    loaded: at startup, all adapters found; /health lists them as loaded_adapters
-    produced_by: "scripts/s3_to_pvc.py copies adapter files from S3 into the PVC directory (which run writes them to S3 is not described in this repo)"
-
-# --- talking to it ------------------------------------------------------------------------------
-apis:
-  - "GET /health - status, version, model_id, adapter_dir, loaded_adapters (site keys), queue depth"
-  - "POST /ner {text, adapter_id: <site key>, threshold} - entities for one text (scripts/smoke_multi_lora.sh)"
-smoke:
-  - name: alive
-    request: GET /health
-    expect: 200, status ok and the site key in loaded_adapters
-
-# --- releasing it -------------------------------------------------------------------------------
 release:
   follow:                              # `unbxd k8s release gliner` checks each step gitops -> pod
     - value: adapter.region            # helm value; empty means the per-cluster root
       env: GLINER_MULTI_LORA_ADAPTER_DIR   # helm/gliner-ner/templates/_helpers.tpl gliner-ner.adapterDir
       health: adapter_dir              # GET /health reports the dir the pod loaded from
-
-# --- working on it --------------------------------------------------------------------------------
-dev:
-  setup: uv sync
-  build: docker build -f Dockerfile.multi-lora -t gliner:local .          # GPU production image
-  build_dev: docker build -f Dockerfile.multi-lora-dev -t gliner-dev:local .   # CPU stub, what CI smokes
-  run: docker run --gpus all --rm -p 8000:8000 -v "$PWD/synthetic_adapters:/app/adapters:ro" -e GLINER_MULTI_LORA_ADAPTER_DIR=/app/adapters gliner:local   # the GPU image bakes in no adapters
-  run_dev: docker run --rm -p 8000:8000 gliner-dev:local
-  smoke: BASE_URL=http://localhost:8000 bash scripts/smoke_multi_lora.sh
-  check: helm lint helm/gliner-ner
-docs: docs/multi-lora.md
-notes:
-  - "The v2 runtime (GLINER_MULTI_LORA_RUNTIME=v2, the default) serves only POST /ner and GET /health. GET /tag and GET /v1.0/sites/{site}/tag exist on the v1 / stub app (ner/multi_lora/routes.py) only; mimir's gliner path appends /tag (mimir internal/downstream/tagger/ner.go)."
-  - "pilot (prod-unbxd-ai02-us-est4-gke): what serves is a hand-installed helm release `gliner` in namespace search, deployment search/gliner-gliner-ner, not Flux; gitops' patch (clusters/gcp.pilotrc.us-east4.com/env/team-ai/patches/gliner-ner, namespace ai) is not what runs. helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml is not the live values either (check `helm get values gliner -n search`). The AWS regions run it on the ai.aws.prod.* clusters (eu-west-2 at 0 replicas), outside `unbxd k8s clusters`."
-  - "The SGMV LoRA kernels are vendored in ner/multi_lora/lora_ops (from vLLM 0.11.0; vLLM itself is not in the image). If they fail to import, the server logs '[Init] Triton SGMV ops not found (...). Falling back to swap path.' and serves on the slower swap path; '[Init] ✓ Triton SGMV operations loaded successfully.' is the normal line."
-  - "unbxd ner check talks to it directly for a site whose ner.default.model is gliner_ner (--gliner forces it); unbxd ner gliner status reads the training work dir and adapter files on the PVC."
