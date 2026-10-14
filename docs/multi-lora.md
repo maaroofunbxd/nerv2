@@ -9,6 +9,9 @@ Production deploys the multi-LoRA GPU image via `helm/gliner-ner`:
 
 ## Docker images
 
+The commands below are also `make` targets (`make help` lists them): `make build`, `make build-dev`,
+`make run`, `make run-dev`, `make smoke`. `make test` runs the checks CI runs without Docker.
+
 | Dockerfile | Entrypoint | Use |
 | --- | --- | --- |
 | `Dockerfile.multi-lora-dev` | `stub_multi_lora_server.py` | CPU CI/local smoke — no PyTorch or GPU |
