@@ -187,6 +187,60 @@ helm upgrade --install gliner-ner ./helm/gliner-ner \
   -n ner --create-namespace
 ```
 
+## Operating it
+
+Where it runs (cluster, namespace, workload per region), its host, health check and smoke call are in
+unbxdtools' service registry (`unbxd service show gliner`). `ops.yml` holds only what `unbxd k8s release
+gliner` follows: helm value `adapter.region` → env `GLINER_MULTI_LORA_ADAPTER_DIR` → `adapter_dir` in
+`GET /health`.
+
+**Container.** `gliner-ner` runs `python gliner_multi_lora_server.py` (v2 runtime by default). The
+startup, readiness and liveness probes all call `GET /health`.
+
+**Base model.** Hugging Face `fastino/gliner2-multi-v1` (`GLINER_MULTI_LORA_MODEL_ID`), cached under
+`HF_HOME=/var/cache/huggingface` (the `hf-cache` volume), loaded at startup. The startup probe allows
+15 min (90 × 10 s) for model load, warmup and CUDA graph capture. Log lines
+(`gliner_multi_lora_server_v2.py`):
+
+- `[Init] Base model loaded in <n>ms.`
+- `[Init] ✓ Triton SGMV operations loaded successfully.` The normal case. If the kernels fail to
+  import, it logs `[Init] Triton SGMV ops not found (...). Falling back to swap path.` and serves on
+  the slower swap path (`inference_path: swap`).
+- `[Lifespan] Pipeline tasks started. Server ready.`
+
+**LoRA adapters.** One per site: `<adapter dir>/<site key>/model/lora_adapter/`
+(`adapter_config.json`, `adapter_model.safetensors`). The adapter dir (helper
+`gliner-ner.adapterDir` in `helm/gliner-ner/templates/_helpers.tpl`) is:
+
+- `/app/data/gliner` on the `boson-data` PVC where `adapter.persistence` is enabled (gcpeu, gcpapac,
+  gcpanz, pilot, us, apac);
+- `/app/data/gliner/<adapter.region>` where a Filestore shared across regions sets `adapter.region`
+  (only that region's sites load);
+- otherwise `adapter.directory` (default `/app/synthetic_adapters`).
+
+Adapters are discovered once, at startup: a restart is how a new or changed adapter loads, and a
+directory with no valid adapter stops the pod. `GET /health` lists them as `loaded_adapters` (site
+keys). No Albus key registers an adapter. Mimir decides which site uses it (`ner.default.model =
+gliner_ner` on the site; `adapter_id` = site key). `scripts/s3_to_pvc.py` copies adapter files from
+S3 into the PVC directory. Which run writes them to S3 is not described in this repo.
+
+**APIs on the GPU image.** The v2 runtime (`GLINER_MULTI_LORA_RUNTIME=v2`, the default) serves only
+`POST /ner` and `GET /health`. `GET /health` returns status, version, model_id, adapter_dir,
+loaded_adapters and queue depth. `GET /tag` and `GET /v1.0/sites/{site}/tag` exist only on the v1 /
+stub app (`ner/multi_lora/routes.py`), although mimir's gliner path appends `/tag`
+(mimir `internal/downstream/tagger/ner.go`).
+
+**pilot** (`prod-unbxd-ai02-us-est4-gke`). What serves there is a hand-installed helm release
+`gliner` in namespace `search` (deployment `search/gliner-gliner-ner`), not Flux. gitops' patch
+(`clusters/gcp.pilotrc.us-east4.com/env/team-ai/patches/gliner-ner`, namespace `ai`) is not what runs,
+and `helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml` is not the live values either: check
+`helm get values gliner -n search`. The AWS regions run it on the `ai.aws.prod.*` clusters (eu-west-2
+at 0 replicas), outside `unbxd k8s clusters`.
+
+**unbxd commands.** `unbxd ner check` talks to it directly for a site whose `ner.default.model` is
+`gliner_ner` (`--gliner` forces it). `unbxd ner gliner status` reads the training work dir and the
+adapter files on the PVC.
+
 ## Benchmarking (GPU pool)
 
 The benchmark client is **HTTP-only** — no GPU or PyTorch needed on the machine running the script.

@@ -1,0 +1,13 @@
+# ops.yml: what unbxdtools' workflows act on for the GLiNER multi-LoRA NER server (nerv2). Change it in
+# the same PR as what it describes. Checked by `unbxd service validate`; spec: unbxdtools docs/ops-yml.md.
+# Where it runs, health and smoke: unbxdtools' service registry. How it runs: docs/multi-lora.md.
+# Dev commands: justfile.
+
+version: 1
+service: gliner
+
+release:
+  follow:                              # `unbxd k8s release gliner` checks each step gitops -> pod
+    - value: adapter.region            # helm value; empty means the per-cluster root
+      env: GLINER_MULTI_LORA_ADAPTER_DIR   # helm/gliner-ner/templates/_helpers.tpl gliner-ner.adapterDir
+      health: adapter_dir              # GET /health reports the dir the pod loaded from
