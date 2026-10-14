@@ -46,29 +46,10 @@ jobs:
         with:
           version: v3.16.3
 
-      - name: helm lint
-        run: helm lint helm/gliner-ner
+      - uses: extractions/setup-just@v2
 
-      - name: helm template — default values
-        run: helm template ci helm/gliner-ner
-
-      - name: helm template — ingress enabled
-        run: helm template ci helm/gliner-ner --set ingress.enabled=true
-
-      - name: helm template — optional combinations
-        run: |
-          helm template ci helm/gliner-ner --set serviceAccount.create=true
-          helm template ci helm/gliner-ner \
-            --set serviceAccount.eks.iamRoleArn=arn:aws:iam::123456789012:role/s3-sync-role
-          helm template ci helm/gliner-ner \
-            --set serviceAccount.gke.gcpServiceAccount=gliner@my-project.iam.gserviceaccount.com
-          helm template ci helm/gliner-ner \
-            --set adapter.persistence.enabled=true \
-            --set adapter.persistence.existingClaim=gliner-adapters
-          helm template ci helm/gliner-ner \
-            --set adapter.persistence.enabled=true \
-            --set adapter.region=us-east4 \
-          | grep -q 'value: "/app/data/gliner/us-east4"'
+      - name: just test (Python compiles, shell syntax, Helm chart)
+        run: just test
 
   smoke-stub:
     name: Smoke (stub / CPU dev image)
@@ -84,23 +65,6 @@ jobs:
       PUSH_ON_WORKFLOW_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.push_container_registries == 'true' }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Static sanity checks
-        run: |
-          python3 -m py_compile \
-            stub_multi_lora_server.py \
-            gliner_multi_lora_server.py \
-            gliner_multi_lora_server_v2.py \
-            ner/tag_pipeline.py \
-            ner/enriched_product_type.py \
-            ner/multi_lora/app.py \
-            ner/multi_lora/routes.py \
-            ner/multi_lora/gpu_backend.py \
-            ner/multi_lora/stub_backend.py \
-            ner/multi_lora/gpu_pool.py \
-            ner/multi_lora/v2_tag_routes.py \
-            scripts/benchmark_gpu_pool.py
-          bash -n scripts/smoke_multi_lora.sh
 
       - name: Dev registry push policy
         id: push_policy
@@ -387,7 +351,7 @@ jobs:
             echo ""
             echo "| Check | Result |"
             echo "| --- | --- |"
-            echo "| Helm chart (\`helm lint\` / \`helm template\`) | ${HELM} |"
+            echo "| \`just test\` (Python compiles, Helm chart) | ${HELM} |"
             echo "| Stub dev image smoke (\`GET /tag\`) | ${SMOKE} |"
             echo "| GPU image build and publish | ${BUILD} |"
             echo ""
