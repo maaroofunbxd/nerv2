@@ -46,8 +46,10 @@ jobs:
         with:
           version: v3.16.3
 
-      - name: make test (Python compiles, shell syntax, Helm chart)
-        run: make test
+      - uses: extractions/setup-just@v2
+
+      - name: just test (Python compiles, shell syntax, Helm chart)
+        run: just test
 
   smoke-stub:
     name: Smoke (stub / CPU dev image)
@@ -349,7 +351,7 @@ jobs:
             echo ""
             echo "| Check | Result |"
             echo "| --- | --- |"
-            echo "| \`make test\` (Python compiles, Helm chart) | ${HELM} |"
+            echo "| \`just test\` (Python compiles, Helm chart) | ${HELM} |"
             echo "| Stub dev image smoke (\`GET /tag\`) | ${SMOKE} |"
             echo "| GPU image build and publish | ${BUILD} |"
             echo ""
