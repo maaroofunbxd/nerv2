@@ -37,7 +37,7 @@ models:
       loaded: "\\[Init\\] Base model loaded in"           # gliner_multi_lora_server_v2.py
       ready: "\\[Lifespan\\] Pipeline tasks started. Server ready."
   - kind: lora-adapter
-    served: "<adapter dir>/<site key>/model/lora_adapter/ (adapter_config.json, adapter_model.safetensors). Adapter dir: /app/data/gliner on the boson-data PVC where adapter.persistence is enabled (gcpeu, gcpapac, gcpanz, pilot, us, apac), /app/data/gliner/<adapter.region> where a shared Filestore sets adapter.region (only that region's sites load); otherwise /app/synthetic_adapters baked into the image."
+    served: "<adapter dir>/<site key>/model/lora_adapter/ (adapter_config.json, adapter_model.safetensors). Adapter dir: /app/data/gliner on the boson-data PVC where adapter.persistence is enabled (gcpeu, gcpapac, gcpanz, pilot, us, apac), /app/data/gliner/<adapter.region> where a shared Filestore sets adapter.region (only that region's sites load); otherwise adapter.directory (default /app/synthetic_adapters), which the GPU image leaves empty: mount adapters there or the pod stops (only the CPU dev image has stub site folders there)."
     registered_by: "no Albus key: the directory listing at startup. Which site uses it is mimir's call (ner.default.model = gliner_ner on the site; adapter_id = site key)."
     loaded: at startup, all adapters found; /health lists them as loaded_adapters
     produced_by: "scripts/s3_to_pvc.py copies adapter files from S3 into the PVC directory (which run writes them to S3 is not described in this repo)"
@@ -63,7 +63,7 @@ dev:
   setup: uv sync
   build: docker build -f Dockerfile.multi-lora -t gliner:local .          # GPU production image
   build_dev: docker build -f Dockerfile.multi-lora-dev -t gliner-dev:local .   # CPU stub, what CI smokes
-  run: docker run --gpus all --rm -p 8000:8000 gliner:local
+  run: docker run --gpus all --rm -p 8000:8000 -v "$PWD/synthetic_adapters:/app/adapters:ro" -e GLINER_MULTI_LORA_ADAPTER_DIR=/app/adapters gliner:local   # the GPU image bakes in no adapters
   run_dev: docker run --rm -p 8000:8000 gliner-dev:local
   smoke: BASE_URL=http://localhost:8000 bash scripts/smoke_multi_lora.sh
   check: helm lint helm/gliner-ner
@@ -71,4 +71,5 @@ docs: docs/multi-lora.md
 notes:
   - "The v2 runtime (GLINER_MULTI_LORA_RUNTIME=v2, the default) serves only POST /ner and GET /health. GET /tag and GET /v1.0/sites/{site}/tag exist on the v1 / stub app (ner/multi_lora/routes.py) only; mimir's gliner path appends /tag (mimir internal/downstream/tagger/ner.go)."
   - "pilot (prod-unbxd-ai02-us-est4-gke): what serves is a hand-installed helm release `gliner` in namespace search, deployment search/gliner-gliner-ner, not Flux; gitops' patch (clusters/gcp.pilotrc.us-east4.com/env/team-ai/patches/gliner-ner, namespace ai) is not what runs. helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml is not the live values either (check `helm get values gliner -n search`). Not in k8s.clusters for that reason. The AWS regions run it on the ai.aws.prod.* clusters (eu-west-2 at 0 replicas), outside `unbxd k8s clusters`."
+  - "The SGMV LoRA kernels are vendored in ner/multi_lora/lora_ops (from vLLM 0.11.0; vLLM itself is not in the image). If they fail to import, the server logs '[Init] Triton SGMV ops not found (...). Falling back to swap path.' and serves on the slower swap path; '[Init] ✓ Triton SGMV operations loaded successfully.' is the normal line."
   - "unbxd ner check talks to it directly for a site whose ner.default.model is gliner_ner (--gliner forces it); unbxd ner gliner status reads the adapter files on the PVC."
