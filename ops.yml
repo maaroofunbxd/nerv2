@@ -8,12 +8,13 @@ version: 1
 service: gliner
 purpose: "GLiNER2 multi-LoRA NER server (FastAPI, :8000): one LoRA adapter per site on a shared base model; mimir sends a site's queries here when its ner.default.model is gliner_ner."
 repo: https://github.com/unbxd/gliner
+gitops: unbxd/team-ai/service/gliner-ner   # named gliner-ner there, not gliner
 
 # --- where it runs ------------------------------------------------------------------------------
 host: gliner                           # ingress gliner.<region infra suffix> (gitops cluster values)
 health: /health                        # startup, readiness and liveness probes (helm/gliner-ner/templates/deployment.yaml)
 k8s:
-  namespace: search                    # gitops HelmRelease targetNamespace; pilot patches it to `ai`
+  namespace: search                    # gitops HelmRelease targetNamespace (pilot: see notes)
   workload: deployment/gliner-ner      # release name gliner-ner = chart name, so fullname is gliner-ner
   containers:
     main: gliner-ner                   # python gliner_multi_lora_server.py (v2 runtime by default)
@@ -69,5 +70,5 @@ dev:
 docs: docs/multi-lora.md
 notes:
   - "The v2 runtime (GLINER_MULTI_LORA_RUNTIME=v2, the default) serves only POST /ner and GET /health. GET /tag and GET /v1.0/sites/{site}/tag exist on the v1 / stub app (ner/multi_lora/routes.py) only; mimir's gliner path appends /tag (mimir internal/downstream/tagger/ner.go)."
-  - "pilot: the gitops patch moves the release to namespace ai (clusters/gcp.pilotrc.us-east4.com/env/team-ai/patches/gliner-ner); not in k8s.clusters because the namespace differs. The AWS regions run it on the ai.aws.prod.* clusters (eu-west-2 at 0 replicas), outside `unbxd k8s clusters`."
+  - "pilot (prod-unbxd-ai02-us-est4-gke): what serves is a hand-installed helm release `gliner` in namespace search, deployment search/gliner-gliner-ner, not Flux; gitops' patch (clusters/gcp.pilotrc.us-east4.com/env/team-ai/patches/gliner-ner, namespace ai) is not what runs. helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml is not the live values either (check `helm get values gliner -n search`). Not in k8s.clusters for that reason. The AWS regions run it on the ai.aws.prod.* clusters (eu-west-2 at 0 replicas), outside `unbxd k8s clusters`."
   - "unbxd ner check talks to it directly for a site whose ner.default.model is gliner_ner (--gliner forces it); unbxd ner gliner status reads the adapter files on the PVC."
