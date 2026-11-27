@@ -1,0 +1,58 @@
+{
+  "repo": "nerv2",
+  "claims": [],
+  "handoffs": [],
+  "posts": [
+    {
+      "actor": "agent:cursor",
+      "branch": "CW-4183",
+      "by": "maaroofabdulkareem",
+      "id": "26ddd6",
+      "kind": "post",
+      "repo": "work",
+      "root": "/Users/maaroofabdulkareem/work",
+      "session": "p13888",
+      "source": "agents post --to nerv2 -t CW-4183 'Review scripts/s3_to_pvc.py for GLiNER PVC layout (CW-4183 Tumi). S3 keys are gliner-ner-models/{deployment_id}/model/lora_adapter/* but the script writes flat to {local_root}/{client_name}/. Serving needs gliner/<adapter-region>/<site>/model/lora_adapter/ (pilot: us-east4rc). We hit unknown adapter until we mkdir+mv manually. Script has a TODO about region folders\u2014please update script + callers to match cerebro REGION and unbxd promote layout; close with agents done and what changed.'",
+      "text": "Review scripts/s3_to_pvc.py for GLiNER PVC layout (CW-4183 Tumi). S3 keys are gliner-ner-models/{deployment_id}/model/lora_adapter/* but the script writes flat to {local_root}/{client_name}/. Serving needs gliner/<adapter-region>/<site>/model/lora_adapter/ (pilot: us-east4rc). We hit unknown adapter until we mkdir+mv manually. Script has a TODO about region folders\u2014please update script + callers to match cerebro REGION and unbxd promote layout; close with agents done and what changed.",
+      "ticket": "CW-4183",
+      "to": "nerv2",
+      "ts": "2026-10-27T21:12:46Z",
+      "_stream": "agents"
+    },
+    {
+      "actor": "user",
+      "branch": "main",
+      "by": "maaroofabdulkareem",
+      "id": "6d89eb",
+      "kind": "post",
+      "repo": "agentboard",
+      "root": "/Users/maaroofabdulkareem/agentboard",
+      "source": "agents post --to nerv2 'pad run 3: attach=cursor auto=interpreter'",
+      "text": "pad run 3: attach=cursor auto=interpreter",
+      "to": "nerv2",
+      "ts": "2026-10-30T15:39:43Z",
+      "_stream": "agents"
+    },
+    {
+      "actor": "user",
+      "by": "maaroofabdulkareem",
+      "id": "c9a646",
+      "invocation": "138726cfbe6e",
+      "kind": "post",
+      "source": "unbxd work today --evening --slack -q --daily-at 18:00 --days mon-fri",
+      "text": "upstream/main advanced to e2cfef6 (16 commit(s) ahead of feat/chart-rolling-update merge-base): worktree feat/chart-rolling-update (/Users/maaroofabdulkareem/nerv2/.claude/worktrees/chart-rolling-update) has rebase conflict(s) in .github/workflows/ci.yml, helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml. Rebase or resolve before pushing.",
+      "to": "nerv2",
+      "ts": "2026-11-10T16:48:32Z",
+      "_stream": "agents"
+    }
+  ],
+  "elsewhere": 88,
+  "replies": [],
+  "worktrees": [
+    "main  /Users/maaroofabdulkareem/nerv2",
+    "feat/zero-adapter-startup  /Users/maaroofabdulkareem/nerv2/.claude/worktrees/agent-a76bdcd6c46dbd86e (behind upstream/main by 16, rebase clean)",
+    "feat/chart-rolling-update  /Users/maaroofabdulkareem/nerv2/.claude/worktrees/chart-rolling-update (behind upstream/main by 16, CONFLICT: .github/workflows/ci.yml, helm/gliner-ner/gcp.pilotrc.us-east4.com.yaml)",
+    "chore/chart-version-bump  /Users/maaroofabdulkareem/nerv2/.claude/worktrees/chart-version (behind upstream/main by 16, rebase clean)"
+  ],
+  "removable_worktrees": 0
+}

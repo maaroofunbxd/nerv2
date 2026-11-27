@@ -48,6 +48,7 @@ def download_lora_adapters(
         return True
     return False
 
+#this is to be updated since the new adapters are in a different folder structure which depends on the region now
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download GLiNER LoRA adapters from S3 to PVC path")
